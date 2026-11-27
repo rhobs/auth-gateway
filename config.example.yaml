@@ -162,6 +162,7 @@ authenticators:
 
 # Optional gRPC Check service for access entries using authorization.ext_authz.
 # Envoy verifies the service certificate, and forwards only listed headers.
+# Check attributes use namespace auth_gateway.ext_authz and key attributes.
 ext_authz_services:
   - name: policy
     upstream:
@@ -190,6 +191,7 @@ ext_authz_services:
 # Optional gRPC request processor. Deploy and configure this service separately.
 # Changes require regenerating the bootstrap and rolling out the Deployment.
 # HTTP/2 is required. Omit tls_config for plaintext on a trusted network.
+# Working attributes use namespace auth_gateway.ext_proc and key attributes.
 ext_proc_services:
   - name: request-transform
     upstream:

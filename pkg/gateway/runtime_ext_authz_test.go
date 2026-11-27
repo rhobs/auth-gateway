@@ -146,12 +146,12 @@ func TestEnvoyExternalAuthorizationBridgeUsesRouteContext(t *testing.T) {
 	})
 	for _, test := range []struct {
 		path string
-		want map[string]string
+		want map[string]any
 	}{
-		{"/one", map[string]string{"shared": "shared-value", "one_only": "first", "role": "metrics:read (100%)"}},
-		{"/two", map[string]string{"shared": "shared-value", "two_only": "second"}},
-		{"/empty", map[string]string{}},
-		{"/one", map[string]string{"shared": "shared-value", "one_only": "first", "role": "metrics:read (100%)"}},
+		{"/one", map[string]any{"attributes": map[string]any{"shared": "shared-value", "one_only": "first", "role": "metrics:read (100%)"}}},
+		{"/two", map[string]any{"attributes": map[string]any{"shared": "shared-value", "two_only": "second"}}},
+		{"/empty", map[string]any{}},
+		{"/one", map[string]any{"attributes": map[string]any{"shared": "shared-value", "one_only": "first", "role": "metrics:read (100%)"}}},
 	} {
 		if code, body := send(test.path); code != http.StatusOK || body != "ok" {
 			t.Fatalf("%s: HTTP %d: %s", test.path, code, body)
@@ -161,10 +161,7 @@ func TestEnvoyExternalAuthorizationBridgeUsesRouteContext(t *testing.T) {
 			if got := check.GetAttributes().GetRequest().GetHttp().GetPath(); got != test.path {
 				t.Fatalf("Check path = %q, want %q", got, test.path)
 			}
-			got := make(map[string]string)
-			for name, value := range check.GetAttributes().GetMetadataContext().GetFilterMetadata()[extAuthzInputMetadataName].GetFields() {
-				got[name] = value.GetStringValue()
-			}
+			got := check.GetAttributes().GetMetadataContext().GetFilterMetadata()["auth_gateway.ext_authz"].AsMap()
 			assertConfigDiff(t, test.path+" Check attributes", test.want, got)
 		case <-time.After(time.Second):
 			t.Fatalf("%s did not send an external Check request", test.path)

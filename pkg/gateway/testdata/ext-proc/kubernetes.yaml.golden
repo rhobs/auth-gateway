@@ -436,11 +436,15 @@ data:
                                           end
                                           local state = handle:streamInfo():filterState()
                                           local metadata = handle:streamInfo():dynamicMetadata()
+                                          local values = {}
                                           for _, name in ipairs(attributes) do
                                             local value = state:get("auth_gateway.attributes." .. name)
                                             if value ~= nil and value ~= "" then
-                                              metadata:set("auth_gateway.ext_proc.attributes", name, value)
+                                              values[name] = value
                                             end
+                                          end
+                                          if next(values) ~= nil then
+                                            metadata:set("auth_gateway.ext_proc", "attributes", values)
                                           end
                                         end
                             - disabled: true
@@ -454,7 +458,7 @@ data:
                                 metadata_options:
                                     forwarding_namespaces:
                                         untyped:
-                                            - auth_gateway.ext_proc.attributes
+                                            - auth_gateway.ext_proc
                                             - envoy.filters.http.jwt_authn
                                 mutation_rules:
                                     allow_expression:
@@ -483,7 +487,7 @@ data:
                                 metadata_options:
                                     forwarding_namespaces:
                                         untyped:
-                                            - auth_gateway.ext_proc.attributes
+                                            - auth_gateway.ext_proc
                                             - envoy.filters.http.jwt_authn
                                 mutation_rules:
                                     disallow_all: true

@@ -41,8 +41,8 @@ gateway rejects repeated selected credentials before the check.
 The native API-key filter hides a locally verified key before the Check call;
 the policy service receives its declared attributes instead.
 
-Each `attributes` entry names a value sent in the Check request's
-`auth_gateway.ext_authz.attributes` metadata namespace. A `header` source
+Each `attributes` entry names a value sent in the `attributes` object of the
+Check request's `auth_gateway.ext_authz` metadata namespace. A `header` source
 reads the named safe request header; it must be in `request_headers` and cannot
 be a credential header. An `attribute` source uses an attribute declared
 by every selected local authenticator on an access entry. The input name and `from.attribute`
@@ -53,16 +53,22 @@ authenticator verifies the request, using the same service declaration as any
 other authenticator attribute.
 
 Every fixed attribute declared under `apis[].attributes` on the matched API is
-sent automatically in the same namespace when an access entry uses this service.
+sent automatically in the same object when an access entry uses this service.
 Do not repeat fixed attributes under `ext_authz_services[].attributes`. For
 example, an API attribute `{name: role, from: {fixed: "metrics:read"}}`
 is available to the policy service as:
 
 ```go
 fields := request.GetAttributes().GetMetadataContext().
-    GetFilterMetadata()["auth_gateway.ext_authz.attributes"].GetFields()
+    GetFilterMetadata()["auth_gateway.ext_authz"].GetFields()["attributes"].
+    GetStructValue().GetFields()
 role := fields["role"].GetStringValue() // "metrics:read"
 ```
+
+For a policy service with namespace and key selectors, use
+`namespace: auth_gateway.ext_authz` and `key: attributes`. Both selectors are
+literal keys. Attribute names and values are unchanged inside the object.
+If there are no nonempty values, the object is omitted.
 
 The policy should check that a required key is present. A route without an
 `ext_authz` access entry sends no Check request.

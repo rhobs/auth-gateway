@@ -25,7 +25,7 @@ import (
 const (
 	extAuthzFilterPrefix          = "auth_gateway.ext_authz."
 	extAuthzMetadataName          = "auth_gateway.ext_authz.access"
-	extAuthzInputMetadataName     = "auth_gateway.ext_authz.attributes"
+	extAuthzInputMetadataName     = "auth_gateway.ext_authz"
 	extAuthzAttributeBridgeName   = "auth_gateway.ext_authz.attribute_bridge"
 	extAuthzCredentialCleanupName = "auth_gateway.ext_authz.credentials"
 	extAuthzAttributeBridgeScript = `function envoy_on_request(handle)
@@ -36,11 +36,15 @@ const (
   end
   local state = handle:streamInfo():filterState()
   local metadata = handle:streamInfo():dynamicMetadata()
+  local values = {}
   for _, name in ipairs(attributes) do
     local value = state:get("auth_gateway.attributes." .. name)
     if value ~= nil and value ~= "" then
-      metadata:set("auth_gateway.ext_authz.attributes", name, value)
+      values[name] = value
     end
+  end
+  if next(values) ~= nil then
+    metadata:set("auth_gateway.ext_authz", "attributes", values)
   end
 end
 `

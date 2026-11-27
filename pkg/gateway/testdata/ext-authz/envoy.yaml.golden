@@ -246,11 +246,15 @@ static_resources:
                                       end
                                       local state = handle:streamInfo():filterState()
                                       local metadata = handle:streamInfo():dynamicMetadata()
+                                      local values = {}
                                       for _, name in ipairs(attributes) do
                                         local value = state:get("auth_gateway.attributes." .. name)
                                         if value ~= nil and value ~= "" then
-                                          metadata:set("auth_gateway.ext_authz.attributes", name, value)
+                                          values[name] = value
                                         end
+                                      end
+                                      if next(values) ~= nil then
+                                        metadata:set("auth_gateway.ext_authz", "attributes", values)
                                       end
                                     end
                         - disabled: true
@@ -269,7 +273,7 @@ static_resources:
                                     cluster_name: ext-authz-policy
                                 timeout: 0.300s
                             metadata_context_namespaces:
-                                - auth_gateway.ext_authz.attributes
+                                - auth_gateway.ext_authz
                                 - envoy.filters.http.jwt_authn
                             route_metadata_context_namespaces:
                                 - auth_gateway.ext_authz.access

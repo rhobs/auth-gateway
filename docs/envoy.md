@@ -152,7 +152,7 @@ Entries without local authentication still run the external filter.
 
 The gRPC Check request includes allowlisted request headers, the route's
 API and access labels, declared service and fixed API attributes in
-`auth_gateway.ext_authz.attributes`, and parsed JWT claims in
+`filter_metadata["auth_gateway.ext_authz"]["attributes"]`, and parsed JWT claims in
 `envoy.filters.http.jwt_authn` when JWT authentication ran. One shared Lua
 script per HTTP connection manager copies nonempty scalar attributes from
 filter state into Check metadata after local authentication and before the
@@ -179,8 +179,8 @@ processor selection. Route body buffer overrides use native
 Envoy only raises that limit when it selects a route.
 
 A Lua bridge copies the selected route's nonempty scalar working attributes to
-`auth_gateway.ext_proc.attributes`. Forwarded dynamic metadata includes only that
-namespace and verified JWT payloads. Native request properties are configured
+`filter_metadata["auth_gateway.ext_proc"]["attributes"]`. Forwarded dynamic
+metadata includes only that namespace and verified JWT payloads. Native request properties are configured
 independently through `request_attributes`. Receiving metadata namespaces and
 processor-driven mode overrides remain disabled.
 

@@ -77,7 +77,7 @@ var _ = Describe("External request processing", Label("gateway", "ext-proc", "pr
 		Expect(input.Headers).NotTo(HaveKey("authorization"))
 		Expect(input.Headers).NotTo(HaveKey("x-partner-key"))
 		Expect(input.Headers["x-writer-id"]).To(Equal("writer"))
-		Expect(input.Metadata["auth_gateway.ext_proc.attributes"]).To(Equal(map[string]any{"operation": "transform (100%)", "tenant_id": "customer-a", "writer_id": "writer"}))
+		Expect(input.Metadata["auth_gateway.ext_proc"]).To(Equal(map[string]any{"attributes": map[string]any{"operation": "transform (100%)", "tenant_id": "customer-a", "writer_id": "writer"}}))
 		claims := input.Metadata["envoy.filters.http.jwt_authn"]["issuer-one"].(map[string]any)
 		Expect(claims["sub"]).To(Equal("writer"))
 		Expect(input.Attributes["envoy.filters.http.ext_proc"]).To(HaveKeyWithValue("request.method", "GET"))
@@ -107,7 +107,7 @@ var _ = Describe("External request processing", Label("gateway", "ext-proc", "pr
 			var input processorInput
 			Expect(json.Unmarshal([]byte(headerValue(echo.Headers, "X-Processor-Input")), &input)).To(Succeed())
 			Expect(input.Metadata).NotTo(HaveKey("envoy.filters.http.jwt_authn"))
-			Expect(input.Metadata["auth_gateway.ext_proc.attributes"]).To(HaveKeyWithValue("operation", "transform (100%)"))
+			Expect(input.Metadata["auth_gateway.ext_proc"]["attributes"]).To(HaveKeyWithValue("operation", "transform (100%)"))
 		}
 	})
 
@@ -127,7 +127,7 @@ var _ = Describe("External request processing", Label("gateway", "ext-proc", "pr
 			}
 			var input processorInput
 			Expect(json.Unmarshal([]byte(headerValue(echo.Headers, "X-Processor-Input")), &input)).To(Succeed())
-			Expect(input.Metadata["auth_gateway.ext_proc.attributes"]).To(Equal(map[string]any{"audience": "public"}))
+			Expect(input.Metadata["auth_gateway.ext_proc"]).To(Equal(map[string]any{"attributes": map[string]any{"audience": "public"}}))
 			Expect(input.Metadata).NotTo(HaveKey("envoy.filters.http.jwt_authn"))
 		}
 	})

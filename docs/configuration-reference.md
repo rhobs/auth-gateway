@@ -317,8 +317,8 @@ the selected processor. Generated denial, `404`, and `405` routes do not invoke 
 Remaining upstream request headers are sent in full when header mode is `send`.
 
 Resolved scalar API and selected access attributes retain their declared names and values
-in `auth_gateway.ext_proc.attributes`. Verified JWT payloads are forwarded
-separately under `envoy.filters.http.jwt_authn`. Native properties use
+in the `attributes` object under the `auth_gateway.ext_proc` metadata namespace.
+Verified JWT payloads are forwarded separately under `envoy.filters.http.jwt_authn`. Native properties use
 `ProcessingRequest.attributes["envoy.filters.http.ext_proc"]`. Missing or empty
 scalar working attributes are omitted. Full verified JWT metadata also retains
 list and object claims.
@@ -346,14 +346,14 @@ custom CA ConfigMap must exist in the gateway namespace before deployment.
 | `ext_authz_services[].timeout`                  | duration        | `300ms`   | Positive gRPC Check timeout.                                                                                                                                                                                                                                   |
 | `ext_authz_services[].request_headers`          | list of strings | None      | Required nonempty, case-insensitive unique list of HTTP request headers sent to the service. Header names must be valid, contain no `_`, and must not be reserved identity, routing, connection, or framing headers. `authorization` and `cookie` are allowed. |
 | `ext_authz_services[].credential_headers`       | list of strings | Empty     | Case-insensitive unique subset of `request_headers`; removed before forwarding to the API upstream. Include any credential header the service uses.                                                                                                            |
-| `ext_authz_services[].attributes`               | list of objects | Empty     | Declared values sent in the Check request's `auth_gateway.ext_authz.attributes` metadata namespace. Names must be unique valid attribute names.                                                                                                                |
+| `ext_authz_services[].attributes`               | list of objects | Empty     | Declared values sent in the `attributes` object under the Check request's `auth_gateway.ext_authz` metadata namespace. Names must be unique valid attribute names.                                                                                                                |
 | `ext_authz_services[].attributes[].name`        | string          | None      | Required attribute name.                                                                                                                                                                                                                                       |
 | `ext_authz_services[].attributes[].from.header` | string | None | A safe `request_headers` entry that is not a credential header. Select exactly one source. |
 | `ext_authz_services[].attributes[].from.attribute` | string | None | Must equal this input name and be declared by every selected local authenticator. With no local authenticator, no such value is sent. |
 
 The service receives selected headers and declared service attributes. Every
 fixed attribute on the matched API is sent automatically in the same
-`auth_gateway.ext_authz.attributes` metadata namespace, without a matching
+`attributes` object under `auth_gateway.ext_authz`, without a matching
 `ext_authz_services[].attributes` entry. Route metadata identifies the API and
 access entry. After local JWT verification, the service also
 receives the parsed JWT payload under `envoy.filters.http.jwt_authn`, keyed by
