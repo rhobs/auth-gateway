@@ -336,13 +336,14 @@ roll out the Deployment. TLS CA ConfigMaps must already exist in the namespace.
 ### External authorization services
 
 Each `ext_authz_services[]` entry defines one gRPC Check service. Its upstream
-uses HTTP/2 and verified TLS. The service must be reachable by Envoy, and a
+requires HTTP/2. Omit `upstream.tls_config` for plaintext gRPC, or set it to
+enable verified TLS. The service must be reachable by Envoy. If configured, a
 custom CA ConfigMap must exist in the gateway namespace before deployment.
 
 | Field                                           | Type            | Default   | Constraint                                                                                                                                                                                                                                                     |
 | ----------------------------------------------- | --------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ext_authz_services[].name`                     | string          | None      | Required unique name using the format above.                                                                                                                                                                                                                   |
-| `ext_authz_services[].upstream`                 | object          | None      | Required; uses the [upstream fields](#upstream), with `http_protocol: http2` and `tls_config` required.                                                                                                                                                        |
+| `ext_authz_services[].upstream`                 | object          | None      | Required; uses the [upstream fields](#upstream), with `http_protocol: http2` required and `tls_config` optional. |
 | `ext_authz_services[].timeout`                  | duration        | `300ms`   | Positive gRPC Check timeout.                                                                                                                                                                                                                                   |
 | `ext_authz_services[].request_headers`          | list of strings | None      | Required nonempty, case-insensitive unique list of HTTP request headers sent to the service. Header names must be valid, contain no `_`, and must not be reserved identity, routing, connection, or framing headers. `authorization` and `cookie` are allowed. |
 | `ext_authz_services[].credential_headers`       | list of strings | Empty     | Case-insensitive unique subset of `request_headers`; removed before forwarding to the API upstream. Include any credential header the service uses.                                                                                                            |

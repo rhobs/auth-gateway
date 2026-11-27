@@ -39,6 +39,14 @@ func (p *runtimeBridgePolicy) Check(ctx context.Context, request *authv3.CheckRe
 }
 
 func TestEnvoyExternalAuthorizationBridgeUsesRouteContext(t *testing.T) {
+	for _, mode := range []string{"tls", "plaintext"} {
+		t.Run(mode, func(t *testing.T) {
+			runtimeExternalAuthorizationBridge(t, mode == "tls")
+		})
+	}
+}
+
+func runtimeExternalAuthorizationBridge(t *testing.T, useTLS bool) {
 	backendListener, err := net.Listen("tcp", "0.0.0.0:0")
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +68,11 @@ func TestEnvoyExternalAuthorizationBridgeUsesRouteContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	policy := &runtimeBridgePolicy{requests: make(chan *authv3.CheckRequest, 1)}
-	server := grpc.NewServer(grpc.Creds(credentials.NewTLS(&tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12})))
+	var options []grpc.ServerOption
+	if useTLS {
+		options = append(options, grpc.Creds(credentials.NewTLS(&tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12})))
+	}
+	server := grpc.NewServer(options...)
 	authv3.RegisterAuthorizationServer(server, policy)
 	t.Cleanup(server.Stop)
 	go func() { _ = server.Serve(policyListener) }()
@@ -69,7 +81,10 @@ func TestEnvoyExternalAuthorizationBridgeUsesRouteContext(t *testing.T) {
 	service := c.ExtAuthzServices[0]
 	service.Upstream.Address = "host.docker.internal"
 	service.Upstream.Port = uint32(policyListener.Addr().(*net.TCPAddr).Port)
-	service.Upstream.TLSConfig = &gatewayapi.UpstreamTLS{ServerName: "gateway.example.test", TrustedCA: &gatewayapi.TrustedCA{Filename: EnvoyConfigDirectory + "/policy-ca.pem"}}
+	service.Upstream.TLSConfig = nil
+	if useTLS {
+		service.Upstream.TLSConfig = &gatewayapi.UpstreamTLS{ServerName: "gateway.example.test", TrustedCA: &gatewayapi.TrustedCA{Filename: EnvoyConfigDirectory + "/policy-ca.pem"}}
+	}
 	service.RequestHeaders = []string{"x-shared", "x-one", "x-two", "x-missing", "x-empty"}
 	service.CredentialHeaders = nil
 	c.Kubernetes, c.Authenticators, c.ExtAuthzServices, c.APIs = nil, nil, nil, nil

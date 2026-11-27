@@ -144,8 +144,9 @@ successful verification of their authenticator. They are not grant sources.
 
 ### External authorization
 
-Each named external service has a verified TLS HTTP/2 Envoy cluster and native
-`ext_authz` filter. The filters are disabled by default and enabled on selected
+Each named external service has an HTTP/2 Envoy cluster and native `ext_authz`
+filter. Its cluster uses plaintext unless `upstream.tls_config` enables verified
+TLS. The filters are disabled by default and enabled on selected
 access routes. The selected filter runs after local JWT, API-key, or mTLS
 authentication and before required-header checks and request processing.
 Entries without local authentication still run the external filter.

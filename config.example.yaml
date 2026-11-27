@@ -161,7 +161,8 @@ authenticators:
         from: {claim: [sub]}
 
 # Optional gRPC Check service for access entries using authorization.ext_authz.
-# Envoy verifies the service certificate, and forwards only listed headers.
+# HTTP/2 is required. Omit tls_config for plaintext on a trusted network.
+# Envoy forwards only listed headers.
 # Check attributes use namespace auth_gateway.ext_authz and key attributes.
 ext_authz_services:
   - name: policy

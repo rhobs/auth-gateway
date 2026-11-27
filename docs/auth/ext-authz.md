@@ -7,9 +7,10 @@ and authorizes the request itself.
 
 ## Configure the service
 
-Define a named service with an HTTP/2 TLS upstream. Envoy verifies its server
-certificate. In Kubernetes, create the CA ConfigMap in the gateway namespace
-before applying the generated gateway resources.
+Define a named service with an HTTP/2 upstream. Omit `tls_config` for plaintext
+gRPC. When `tls_config` is present, Envoy verifies the service's certificate
+chain and identity. If you configure a CA ConfigMap, create it in the gateway
+namespace before applying the generated gateway resources.
 
 ```yaml
 ext_authz_services:
@@ -18,6 +19,7 @@ ext_authz_services:
       address: policy.observability.svc.cluster.local
       port: 9000
       http_protocol: http2
+      # Optional. Omit this block for plaintext gRPC.
       tls_config:
         server_name: policy.observability.svc.cluster.local
         trusted_ca:
