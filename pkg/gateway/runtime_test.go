@@ -143,6 +143,14 @@ func validatePinnedEnvoyFiles(t *testing.T, c gatewayapi.Config, files Generated
 		}
 		runtimeWrite(t, filepath.Join(configDir, "api-keys", apiKeySecretFilename), data)
 	}
+	for _, a := range effective.Authenticators {
+		if a.OIDC == nil || !effective.authenticatorUsed(a.Name) {
+			continue
+		}
+		client, hmac := oidcCredentialPaths(a)
+		writeRuntimeMountedFile(t, configDir, externalFiles, client, []byte("dummy-oidc-client-secret"))
+		writeRuntimeMountedFile(t, configDir, externalFiles, hmac, []byte("0123456789abcdef0123456789abcdef"))
+	}
 	for _, mount := range tlsMounts(c) {
 		writeRuntimeMountedFile(t, configDir, externalFiles, mount.config.Certificate, certificate)
 		writeRuntimeMountedFile(t, configDir, externalFiles, mount.config.PrivateKey, key)
@@ -214,8 +222,11 @@ func runtimeTrustedCAFiles(c resolvedConfig) []string {
 		if !c.authenticatorUsed(authenticator.Name) {
 			continue
 		}
-		if authenticator.JWT != nil {
-			add(authenticator.JWT.JWKS.TrustedCA)
+		if jwt := authenticatorJWT(authenticator); jwt != nil {
+			add(jwt.JWKS.TrustedCA)
+		}
+		if authenticator.OIDC != nil {
+			add(authenticator.OIDC.TokenEndpoint.TrustedCA)
 		}
 		if authenticator.MTLS != nil {
 			add(authenticator.MTLS.TrustedCA)

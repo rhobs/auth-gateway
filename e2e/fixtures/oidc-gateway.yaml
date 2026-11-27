@@ -1,0 +1,90 @@
+version: 1
+authenticators:
+- name: browser-sso
+  oidc:
+    issuer: https://sso.example.test
+    authorization_endpoint: https://sso.example.test/authorize
+    token_endpoint:
+      uri: https://sso.example.test/token
+    jwks:
+      uri: https://sso.example.test/jwks
+    client_id: browser-ui
+    credentials:
+      secret: browser-sso
+    scopes: [openid, profile, email, groups]
+  attributes:
+  - name: subject
+    from: {claim: [sub]}
+  - name: groups
+    from: {claim: [groups]}
+  - name: email
+    from: {claim: [email]}
+servers:
+- hostname: alerts.oidc.auth-gateway.test
+  tls_config: {secret: alerts-tls}
+  apis:
+  - name: health
+    public: true
+  - name: other-ui
+    access:
+    - name: other-browser
+      authentication:
+        oidc:
+          authenticator: browser-sso
+          redirect_uri: https://alerts.oidc.auth-gateway.test/other/callback
+          logout_path: /other/logout
+      authorization:
+        grants:
+        - authenticator: browser-sso
+          match:
+            attributes:
+            - {name: groups, expression: has, value: observability}
+  - name: alertmanager
+    access:
+    - name: browser
+      authentication:
+        oidc:
+          authenticator: browser-sso
+          redirect_uri: https://alerts.oidc.auth-gateway.test/oauth2/callback
+      authorization:
+        grants:
+        - authenticator: browser-sso
+          match:
+            attributes:
+            - {name: groups, expression: has, value: observability}
+- hostname: public.oidc.auth-gateway.test
+  tls_config: {secret: alerts-tls}
+  apis:
+  - name: public
+    public: true
+apis:
+- name: health
+  upstream: {address: httpbin, port: 8080}
+  routes:
+  - methods: [GET]
+    path: {expression: equals, value: /status/200}
+- name: other-ui
+  upstream: {address: httpbin, port: 8080}
+  routes:
+  - methods: [GET]
+    path: {expression: prefix, value: /other/}
+- name: public
+  upstream: {address: httpbin, port: 8080}
+  routes:
+  - methods: [GET]
+    path: {expression: prefix, value: /anything}
+- name: alertmanager
+  upstream: {address: httpbin, port: 8080}
+  routes:
+  - methods: [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS]
+    path: {expression: prefix, value: /}
+    processing:
+      request_headers:
+      - name: X-Forwarded-User
+        from: {attribute: subject}
+      - name: X-Forwarded-Email
+        from: {attribute: email}
+kubernetes:
+  replicas: 1
+  name: auth-gateway
+  namespace: observability

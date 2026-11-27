@@ -51,7 +51,7 @@ func validateAuthenticatorAttributes(name string, authenticator gatewayapi.Authe
 				return fmt.Errorf("%s.from.fixed must be a nonempty string without controls or surrounding whitespace", field)
 			}
 		case "claim":
-			if authenticator.JWT == nil || len(source.From.Claim) == 0 || slices.Contains(source.From.Claim, "") {
+			if authenticatorJWT(authenticator) == nil || len(source.From.Claim) == 0 || slices.Contains(source.From.Claim, "") {
 				return fmt.Errorf("%s.from.claim must contain one or more nonempty JWT claim keys", field)
 			}
 		case "credential":
@@ -92,7 +92,7 @@ func attributeMetadataPath(authenticator gatewayapi.Authenticator, attribute str
 	if source.From.Kind() == attributeSourceHeader {
 		return requestHeaderMetadataNamespace, []string{strings.ToLower(source.From.Scalar())}
 	}
-	if authenticator.JWT != nil {
+	if authenticatorJWT(authenticator) != nil {
 		return jwtAuthnFilterName, append([]string{authenticator.Name}, source.From.Claim...)
 	}
 	if authenticator.MTLS != nil {
@@ -240,9 +240,9 @@ func headerAttributeExpression(authenticator gatewayapi.Authenticator, header st
 }
 
 func authenticatorVerifiedExpression(authenticator gatewayapi.Authenticator) string {
-	if authenticator.JWT != nil {
+	if authenticatorJWT(authenticator) != nil {
 		current, checks := metadataStringPathExpression(jwtAuthnFilterName, []string{authenticator.Name, jwtIssuerClaimName})
-		return checks + " && " + current + " == " + celStringLiteral(authenticator.JWT.Issuer)
+		return checks + " && " + current + " == " + celStringLiteral(authenticatorJWT(authenticator).Issuer)
 	}
 	if authenticator.MTLS != nil {
 		return mtlsPresentExpression()
@@ -304,7 +304,7 @@ func appendAttributeInitialization(config *setfilterstate.Config, authenticator 
 			expression = "(" + authenticatorVerifiedExpression(authenticator) + ") ? " + celFormatterStringLiteral(source.From.Scalar()) + " : \"\""
 		case source.From.Kind() == attributeSourceHeader:
 			expression = headerAttributeExpression(authenticator, source.From.Scalar())
-		case authenticator.JWT != nil:
+		case authenticatorJWT(authenticator) != nil:
 			expression = jwtClaimExpression(append([]string{authenticator.Name}, source.From.Claim...))
 		case authenticator.MTLS != nil:
 			expression = mtlsSANAttributeExpression(source)

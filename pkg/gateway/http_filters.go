@@ -71,6 +71,13 @@ func httpFilters(c resolvedConfig, hosts []indexedVirtualHost, protected bool) (
 		return nil, err
 	}
 	filters = append(filters, cleanup)
+	if c.usesOIDC() {
+		cookies, err := oidcCookieCleanupFilter()
+		if err != nil {
+			return nil, err
+		}
+		filters = append(filters, cookies)
+	}
 	if len(c.ExtAuthzServices) != 0 {
 		credentials, err := extAuthzCredentialCleanupFilter()
 		if err != nil {
@@ -111,7 +118,11 @@ func requestControlFilters(c resolvedConfig, hosts []*route.VirtualHost) ([]*hcm
 	if err != nil {
 		return nil, err
 	}
-	controls, err := requestControlHeaderFilter()
+	var identityHeaders []string
+	if c.usesOIDC() {
+		identityHeaders = append(identityHeaders, oidcIDTokenHeader)
+	}
+	controls, err := requestControlHeaderFilter(identityHeaders...)
 	if err != nil {
 		return nil, err
 	}
@@ -163,6 +174,13 @@ func protectedHTTPFilters(c resolvedConfig, filters []*hcm.HttpFilter, hosts []i
 			return nil, err
 		}
 		filters = append(filters, peer, cardinality)
+	}
+	if c.usesOIDC() {
+		oidc, err := oidcHTTPFilter()
+		if err != nil {
+			return nil, err
+		}
+		filters = append(filters, oidc)
 	}
 	if usesJWT {
 		jwt, err := jwtHTTPFilter(c, indexes)

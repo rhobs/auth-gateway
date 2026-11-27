@@ -24,7 +24,7 @@ be at least `1ms`.
 | `node`                     | object            | Defaults below   | Optional Envoy node identity.                                                                               |
 | `listener`                 | object            | Defaults below   | Listener fields use the defaults below if omitted.                                                          |
 | `overload`                 | object            | Disabled         | If present, both capacity limits are required.                                                              |
-| `authenticators`           | list of objects   | Empty            | Names must be unique. Each entry sets exactly one of `jwt`, `api_key`, or `mtls`.                           |
+| `authenticators`           | list of objects   | Empty            | Names must be unique. Each entry sets exactly one of `jwt`, `oidc`, `api_key`, or `mtls`.                           |
 | `ext_authz_services`       | list of objects   | Empty            | Named gRPC authorization services; see [external authorization services](#external-authorization-services). |
 | `servers`                  | list of objects   | None             | Required; at least one server.                                                                              |
 | `apis`                     | list of objects   | None             | Required; at least one API.                                                                                 |
@@ -320,7 +320,7 @@ fixed attribute on the matched API is sent automatically in the same
 access entry. After local JWT verification, the service also
 receives the parsed JWT payload under `envoy.filters.http.jwt_authn`, keyed by
 provider name. Declared authenticator attributes are also available after
-local JWT, API-key, or mTLS authentication. Missing or non-string declared
+local JWT, OIDC, API-key, or mTLS authentication. Missing or non-string declared
 values are omitted. The service must return an explicit allow or deny decision.
 See the [external authorization guide](auth/ext-authz.md) for the Check contract
 and failure behavior.
@@ -351,6 +351,9 @@ must be unique within a binding; a label does not itself match a request.
 | `match.headers[].expression`           | string                    | None      | `equals` for one string, `in` for a list, or `present` for header existence. Attribute references are not allowed.                                                                                                                       |
 | `match.headers[].value`                | string or list of strings | None      | Nonempty string for `equals`; nonempty list of distinct strings for `in`; omit for `present`. Values cannot contain commas, controls, or surrounding whitespace.                                                                                |
 | `authentication.jwt.providers`         | list of strings           | None      | Nonempty unique JWT authenticator names with distinct issuers within this entry; optional when `authorization.ext_authz` is selected.                                                                                                           |
+| `authentication.oidc.authenticator` | string | None | Name of an OIDC authenticator. |
+| `authentication.oidc.redirect_uri` | string | None | Required absolute HTTPS URL using this server hostname and a non-root callback path; no query, fragment, user information, or formatting tokens. |
+| `authentication.oidc.logout_path` | string | `/oauth2/logout` | Clean absolute non-root path, distinct from the callback path. |
 | `authentication.api_key.authenticator` | string                    | None      | Name of the API-key authenticator.                                                                                                                                                                                                              |
 | `authorization.grants`                 | list of objects           | None      | Nonempty grants when local authorization is selected. See [authorization grants](#authorization-grants).                                                                                                                                        |
 | `authorization.ext_authz`              | object                    | None      | Selects one named external service instead of local grants. See [external authorization](#external-authorization).                                                                                                                              |
@@ -361,7 +364,7 @@ values, combining their per-route counters; large lists retain separate
 exact-match routes. See [Envoy request handling](envoy.md#authentication-and-request-handling).
 
 Outside dedicated mTLS servers, `authentication` selects exactly one of
-`jwt` or `api_key` when local grants are used. It may be omitted for external
+`jwt`, `oidc`, or `api_key` when local grants are used. It may be omitted for external
 authorization, allowing the service to authenticate as well as authorize.
 A JWT entry may trust several providers; each grant remains
 tied to one verifying provider. A key cannot replace an invalid JWT on a JWT
@@ -402,16 +405,17 @@ See the [authentication guide](auth/README.md) for examples.
 mTLS servers require HTTPS serving certificates and an explicit client CA.
 Public bindings, optional client certificates, and additional authentication on
 any bound API are configuration errors. Another server may expose the same API
-with JWT or API-key entries. See the [mTLS guide](auth/mtls.md).
+with JWT, OIDC, or API-key entries. See the [mTLS guide](auth/mtls.md).
 
 ### Authenticators
 
 | Field                                                  | Type                              | Default            | Constraint                                                                                                                                                                                                                                    |
 | ------------------------------------------------------ | --------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `authenticators[].name`                                | string                            | None               | Required unique name using the format above.                                                                                                                                                                                                  |
-| `authenticators[].jwt`                                 | object                            | None               | Set exactly one of `jwt`, `api_key`, or `mtls`.                                                                                                                                                                                               |
-| `authenticators[].api_key`                             | object                            | None               | Set exactly one of `jwt`, `api_key`, or `mtls`; only one API-key authenticator is supported per configuration.                                                                                                                                |
-| `authenticators[].mtls`                                | object                            | None               | Set exactly one of `jwt`, `api_key`, or `mtls`; only HTTPS servers may select it.                                                                                                                                                             |
+| `authenticators[].oidc` | object | None | Browser login and ID-token verification; see [OIDC authenticators](#oidc-authenticators). |
+| `authenticators[].jwt`                                 | object                            | None               | Set exactly one of `jwt`, `oidc`, `api_key`, or `mtls`.                                                                                                                                                                                               |
+| `authenticators[].api_key`                             | object                            | None               | Set exactly one of `jwt`, `oidc`, `api_key`, or `mtls`; only one API-key authenticator is supported per configuration.                                                                                                                                |
+| `authenticators[].mtls`                                | object                            | None               | Set exactly one of `jwt`, `oidc`, `api_key`, or `mtls`; only HTTPS servers may select it.                                                                                                                                                             |
 | `authenticators[].jwt.issuer`                          | string                            | None               | Required nonempty issuer identifier without surrounding whitespace, CR, LF, or tab.                                                                                                                                                           |
 | `authenticators[].jwt.jwks`                            | object                            | None               | Required JWKS endpoint and optional fetch settings.                                                                                                                                                                                           |
 | `authenticators[].jwt.audiences`                       | list of strings                   | Empty              | Optional; each value must be nonempty, trimmed, unique, and contain no CR, LF, or tab.                                                                                                                                                        |
@@ -429,7 +433,7 @@ with JWT or API-key entries. See the [mTLS guide](auth/mtls.md).
 | `authenticators[].attributes[].name`                   | string                            | None               | Required attribute name used by metrics and request processing; credential sources may also be used by grants.                                                                                                                                |
 | `authenticators[].attributes[].from` | source object | None | Required; select exactly one of `fixed`, `claim`, `credential`, `certificate`, or `header`. |
 | `authenticators[].attributes[].from.fixed` | string | None | Any authenticator; nonempty literal without controls or surrounding whitespace. |
-| `authenticators[].attributes[].from.claim` | list of strings | None | JWT only; nonempty list of nonempty literal claim keys. |
+| `authenticators[].attributes[].from.claim` | list of strings | None | JWT or OIDC ID token; nonempty list of nonempty literal claim keys. |
 | `authenticators[].attributes[].from.credential` | string | None | API keys only; credential attribute name. |
 | `authenticators[].attributes[].from.certificate` | string | None | mTLS only; `uri_san` or `dns_san`. |
 | `authenticators[].attributes[].from.header` | string | None | Any authenticator; safe original request header name. |
@@ -444,6 +448,40 @@ the request. They use the declared value unchanged in managed headers and metric
 labels. An external authorization service can receive one by declaring an
 attribute with `from.attribute` and the same name.
 
+### OIDC authenticators
+
+`authenticators[].oidc` defines a confidential OIDC client. It is mutually
+exclusive with `jwt`, `api_key`, and `mtls`. ID-token claims support the same
+attribute expressions as JWT claims; access tokens may be opaque. ID tokens
+require a nonempty subject, the configured issuer and client-ID audience, and
+a valid signature and expiry.
+
+| Field under `oidc` | Type | Default | Constraint |
+| --- | --- | --- | --- |
+| `issuer` | string | None | Required absolute HTTPS issuer URL, without user information, query, or fragment. |
+| `authorization_endpoint` | string | None | Required absolute HTTPS URL without user information or fragment. |
+| `token_endpoint.uri` | string | None | Required absolute HTTPS URL without user information or fragment. |
+| `token_endpoint.timeout` | duration | `5s` | Positive token-exchange timeout. |
+| `token_endpoint.connect_timeout` | duration | `5s` | Positive; cannot exceed `timeout`. |
+| `token_endpoint.dns_lookup_family` | string | `V4_ONLY` | Same choices as JWKS DNS family. |
+| `token_endpoint.trusted_ca` | object | System CA bundle | Optional replacement [trusted CA](#trusted-ca). |
+| `jwks` | object | None | Required; same fields, defaults, and validation as `jwt.jwks`. |
+| `client_id` | string | None | Required, nonempty, without controls or surrounding whitespace; also the required ID-token audience. |
+| `credentials.secret` | string | None | Existing Kubernetes Secret with `client-secret` and `hmac-secret` keys. Required for Kubernetes output; cannot combine with file paths. |
+| `credentials.client_secret_file` | string | None | Clean absolute client-secret file path for deployments without `credentials.secret`. |
+| `credentials.hmac_secret_file` | string | None | Clean absolute cookie-key file path, different from the client-secret path. |
+| `scopes` | list of strings | `[openid]` | Unique OAuth scope tokens; must include `openid`. |
+
+Token-endpoint client authentication uses `client_secret_basic`, and login uses
+PKCE with S256. Discovery and credentials are not fetched during generation.
+Callback and logout routes are reserved automatically and only accept GET.
+Entries sharing an OIDC authenticator, callback URL, and logout path on one
+server share a session. Other flows require distinct callback and logout paths
+and receive separate cookies. Cookies are encrypted, Secure, HttpOnly,
+host-only, and `SameSite=Lax`. Redirects use the configured callback origin.
+Client-secret and cookie-key changes require an explicit Deployment rollout.
+See the [OIDC guide](auth/oidc.md) for an Alertmanager example.
+
 ### Authorization grants
 
 These fields live under `servers[].apis[].access[].authorization.grants[]`.
@@ -452,7 +490,7 @@ Any applicable grant allows access; all conditions within it must succeed.
 | Field | Type | Default | Constraint |
 |-------|------|---------|------------|
 | `authenticator` | string | None | Required authenticator selected by this entry, or the server's mTLS authenticator. |
-| `match.attributes` | list of conditions | Empty | JWT and API-key grants require at least one. mTLS may omit it or use `[]` to trust the client CA alone. |
+| `match.attributes` | list of conditions | Empty | JWT, OIDC, and API-key grants require at least one. mTLS may omit it or use `[]` to trust the client CA alone. |
 | `match.attributes[].name` | string | None | Unique attribute declared by this authenticator, from a verified claim, credential, or certificate SAN. |
 | `match.attributes[].expression` | string | None | `equals`, `in`, `nonempty`, `has`, or `has-one-of`. |
 | `match.attributes[].value` | string or list of strings | None | Nonempty string for `equals` or `has`; nonempty distinct string list for `in` or `has-one-of`. No controls or surrounding whitespace. |
@@ -479,7 +517,7 @@ Select exactly one of `authorization.grants` or `authorization.ext_authz`.
 | --------- | ------ | --------- | ------------------------------------------------- |
 | `service` | string | None      | Required name of an `ext_authz_services[]` entry. |
 
-Local JWT or API-key authentication runs before the external check when
+Local JWT, OIDC, or API-key authentication runs before the external check when
 configured. Dedicated mTLS server authentication is inherited. With no local
 authenticator, the service performs any required authentication itself.
 Header attributes can feed managed upstream headers and metric labels.
@@ -488,7 +526,8 @@ Header attributes can feed managed upstream headers and metric labels.
 
 Trusted CA settings appear under `apis[].upstream.tls_config.trusted_ca`,
 `ext_authz_services[].upstream.tls_config.trusted_ca`, or
-`authenticators[].jwt.jwks.trusted_ca`, and are required under
+`authenticators[].jwt.jwks.trusted_ca`, `authenticators[].oidc.jwks.trusted_ca`,
+and `authenticators[].oidc.token_endpoint.trusted_ca`, and are required under
 `authenticators[].mtls.trusted_ca`. Upstream and JWKS trust use the system CA
 bundle when this object is omitted. mTLS client trust has no system CA fallback.
 Set exactly one of `filename` or `config_map` when the object is present.
@@ -519,7 +558,7 @@ Set exactly one of `filename` or `config_map` when the object is present.
 ## Kubernetes output
 
 The Kubernetes section is needed only when generating Kubernetes resources
-and affects the CA and API-key Secret forms described above.
+and affects the CA, OIDC credential Secret, and API-key Secret forms described above.
 
 Empty or omitted image values use the Go defaults below. Nonempty YAML values
 are preserved, so set these fields to use approved images or private mirrors.

@@ -31,6 +31,8 @@ requests must pass authentication and authorization before reaching the upstream
   types, and configuration choices available at each layer.
 - [Authentication and authorization](docs/auth/README.md) covers credentials,
   attribute-based access rules, and forwarding attributes to upstream headers.
+- [OIDC browser login](docs/auth/oidc.md) protects UIs such as Alertmanager
+  with provider login, cookie sessions, and claim-based access rules.
 - [Traffic protection](docs/traffic-protection.md) covers circuit breakers,
   admission control, overload protection, and timeouts.
 - [Logs, metrics, and traces](docs/envoy.md#logs-metrics-and-traces) describes

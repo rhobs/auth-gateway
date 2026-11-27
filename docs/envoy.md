@@ -84,6 +84,26 @@ is denied before the upstream request. Envoy replaces caller values for
 managed output headers and removes bearer tokens, API keys, and internal
 identity headers before forwarding.
 
+### OIDC browser sessions
+
+The native [OAuth2 filter](https://www.envoyproxy.io/docs/envoy/v1.39.0/configuration/http/http_filters/oauth2_filter) runs before `jwt_authn` on OIDC access routes.
+Per-route OAuth2 configuration handles authorization-code exchange, PKCE,
+CSRF state, encrypted session cookies, refresh, and local logout. Callback
+and logout routes run the same OAuth2 configuration and never reach an API
+upstream. Other routes have no OAuth2 configuration.
+
+OAuth2 forwards the decrypted ID token into a reserved internal header after
+session validation. JWT verifies it against the provider JWKS, issuer, expiry, nonempty subject,
+and client-ID audience before RBAC evaluates its claims. Request controls
+remove caller-supplied values of that header. A small Lua filter removes only
+cookies with the reserved gateway prefix before forwarding; native header
+mutation cannot remove individual cookies. Application cookies remain intact.
+
+Redirect origins are fixed to the configured HTTPS callback origin. Cookies
+are host-only, use `SameSite=Lax`, and have distinct names per login flow.
+Identical flows on one server share a session. See the
+[OIDC guide](auth/oidc.md) for provider and Secret requirements.
+
 ### Attribute flow
 
 Each API-level `fixed` attribute is stored as route metadata and copied into
@@ -154,13 +174,14 @@ File-based deployments must place generated resources at the paths Envoy reads:
 | Downstream TLS SDS resource for each HTTPS host | `/etc/auth-gateway/server-certificate-N.yaml`  |
 | Client CA SDS resource for each mTLS host       | `/etc/auth-gateway/client-ca-N.yaml`           |
 | API-key ECDS resource, when keys are used       | `/etc/auth-gateway/api-keys/api-keys.yaml`     |
+| OIDC credentials, when configured with a Secret | `/etc/auth-gateway-oidc/NAME/client-secret` and `hmac-secret` |
 | Custom CA bundle                                | Configured absolute path                       |
 
 File-based output does not include downstream certificates, private keys, API
 keys, or custom CA bundles. Provide those files with the configured names and
 permissions. Kubernetes output creates the Envoy Deployment and its ConfigMaps,
-but TLS Secrets, the API-key Secret, and CA ConfigMaps remain external and must
-exist in the gateway namespace. See the [API-key guide](auth/api-key.md) for
+but TLS Secrets, OIDC credential Secrets, the API-key Secret, and CA ConfigMaps
+remain external and must exist in the gateway namespace. See the [API-key guide](auth/api-key.md) for
 the Secret format and the [mTLS guide](auth/mtls.md) for client CA setup.
 
 Kubernetes mounts TLS Secrets, API-key Secrets, and client CA ConfigMaps as
@@ -172,7 +193,9 @@ Envoy keeps the last accepted resource after a failed update.
 
 Changes to routes, authentication, authorization, attribute sources,
 request-header bindings, metric bindings, or other bootstrap data require a
-Deployment rollout. Changes to upstream, external service, or JWKS CA bundles
+Deployment rollout. OIDC client secrets and cookie keys are static file-backed
+secrets; updating their files or Kubernetes Secret also requires a rollout.
+Changes to upstream, external service, or JWKS CA bundles
 require a rollout.
 Client CA ConfigMap updates are watched and take effect on new TLS connections.
 Collector ConfigMap changes require restarting the collector so it reads the

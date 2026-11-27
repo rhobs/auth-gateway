@@ -88,7 +88,7 @@ func withDefaultsAPIKeyAuthenticator(a gatewayapi.APIKeyAuthenticator) gatewayap
 }
 
 func resolveAPIKeyAuthenticator(authenticator gatewayapi.Authenticator, requireSecret bool) (gatewayapi.Authenticator, error) {
-	if !apiNamePattern.MatchString(authenticator.Name) || authenticator.JWT != nil || authenticator.MTLS != nil || authenticator.APIKey == nil {
+	if !apiNamePattern.MatchString(authenticator.Name) || authenticator.JWT != nil || authenticator.OIDC != nil || authenticator.MTLS != nil || authenticator.APIKey == nil {
 		return gatewayapi.Authenticator{}, fmt.Errorf("authenticator must be a named API-key authenticator")
 	}
 	apiKey := withDefaultsAPIKeyAuthenticator(*authenticator.APIKey)

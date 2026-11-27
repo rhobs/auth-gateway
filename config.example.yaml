@@ -135,6 +135,31 @@ authenticators:
         from:
           header: X-Tenant
 
+  - name: browser-sso
+    oidc:
+      issuer: https://sso.example.com/realms/observability
+      authorization_endpoint: https://sso.example.com/realms/observability/protocol/openid-connect/auth
+      token_endpoint:
+        uri: https://sso.example.com/realms/observability/protocol/openid-connect/token
+        # timeout: 5s
+        # connect_timeout: 5s
+        # dns_lookup_family: V4_ONLY
+        # trusted_ca: {config_map: {name: sso-ca, key: ca.pem}}
+      jwks:
+        uri: https://sso.example.com/realms/observability/protocol/openid-connect/certs
+      client_id: alertmanager
+      credentials:
+        secret: browser-sso # Existing Secret keys: client-secret and hmac-secret.
+        # For file output, omit secret and set both absolute paths instead:
+        # client_secret_file: /run/oidc/client-secret
+        # hmac_secret_file: /run/oidc/hmac-secret
+      scopes: [openid, profile, email] # Defaults to [openid].
+    attributes:
+      - name: groups
+        from: {claim: [groups]}
+      - name: subject
+        from: {claim: [sub]}
+
 # Optional gRPC Check service for access entries using authorization.ext_authz.
 # Envoy verifies the service certificate, and forwards only listed headers.
 ext_authz_services:
@@ -178,6 +203,14 @@ observability:
   #   insecure: false # Default; true disables TLS to the collector.
 
 apis:
+  - name: alertmanager
+    upstream:
+      address: alertmanager.observability.svc.cluster.local
+      port: 9093
+    routes:
+      - methods: [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS]
+        path: {expression: prefix, value: /}
+
   - name: metrics-write
     # Optional admission control for this API. Changes require a gateway rollout.
     admission_control:
@@ -283,6 +316,24 @@ apis:
           prefix: /api/v1/label/
 
 servers:
+  - hostname: alerts.example.com
+    tls_config: {secret: alerts-tls}
+    apis:
+      - name: alertmanager
+        access:
+          - name: browser
+            authentication:
+              oidc:
+                authenticator: browser-sso
+                redirect_uri: https://alerts.example.com/oauth2/callback
+                # logout_path: /oauth2/logout # Default, local session logout.
+            authorization:
+              grants:
+                - authenticator: browser-sso
+                  match:
+                    attributes:
+                      - {name: groups, expression: has, value: observability}
+
   - hostname: metrics.example.com
     tls_config:
       secret: metrics-gateway-tls

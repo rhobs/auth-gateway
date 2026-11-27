@@ -43,6 +43,9 @@ var (
 
 func credentialCleanupConfig(c resolvedConfig) *headermutation.HeaderMutation {
 	removed := map[string]struct{}{authorizationHeaderName: {}, apiKeyClientHeader: {}, requestValidationPendingHeaderName: {}}
+	if c.usesOIDC() {
+		removed[oidcIDTokenHeader] = struct{}{}
+	}
 	if c.usesMTLS() {
 		for _, name := range []string{mtlsFingerprintHeaderName, mtlsURIHeaderName, mtlsDNSHeaderName} {
 			removed[name] = struct{}{}
@@ -125,9 +128,9 @@ func mtlsPeerHeadersFilter() (*hcm.HttpFilter, error) {
 	return &hcm.HttpFilter{Name: mtlsPeerHeadersFilterName, ConfigType: &hcm.HttpFilter_TypedConfig{TypedConfig: packed}}, nil
 }
 
-func requestControlHeaderFilter() (*hcm.HttpFilter, error) {
+func requestControlHeaderFilter(extra ...string) (*hcm.HttpFilter, error) {
 	identityHeaders := []string{requestValidationPendingHeaderName, apiKeyClientHeader, mtlsFingerprintHeaderName, mtlsURIHeaderName, mtlsDNSHeaderName}
-	controls, err := packEnvoy(requestControlMutations(identityHeaders...))
+	controls, err := packEnvoy(requestControlMutations(append(identityHeaders, extra...)...))
 	if err != nil {
 		return nil, fmt.Errorf("encode request-control header removal: %w", err)
 	}

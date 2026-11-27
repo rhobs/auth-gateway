@@ -83,8 +83,11 @@ func resolveServerAccess(c *resolvedConfig, index int) error {
 					server.authenticators = append(server.authenticators, authenticator)
 					used[authenticator.Name] = true
 				}
-				server.hasJWT = server.hasJWT || authenticator.JWT != nil
+				server.hasJWT = server.hasJWT || authenticatorJWT(authenticator) != nil
 				server.hasAPIKey = server.hasAPIKey || authenticator.APIKey != nil
+			}
+			if err := resolveOIDCAccess(server, &access, entryField, index); err != nil {
+				return err
 			}
 			resolved.access = append(resolved.access, access)
 		}
@@ -103,13 +106,24 @@ func resolveAccessAuthenticators(known map[string]gatewayapi.Authenticator, serv
 	if authentication == nil && external {
 		return nil, nil
 	}
-	if authentication == nil || (authentication.JWT == nil) == (authentication.APIKey == nil) {
-		return nil, fmt.Errorf("%s.authentication must select exactly one of jwt or api_key", field)
+	types := 0
+	if authentication != nil {
+		for _, present := range []bool{authentication.JWT != nil, authentication.APIKey != nil, authentication.OIDC != nil} {
+			if present {
+				types++
+			}
+		}
+	}
+	if types != 1 {
+		return nil, fmt.Errorf("%s.authentication must select exactly one of jwt, oidc, or api_key", field)
 	}
 	var names []string
 	if authentication.JWT != nil {
 		names = authentication.JWT.Providers
 		field += ".authentication.jwt.providers"
+	} else if authentication.OIDC != nil {
+		names = []string{authentication.OIDC.Authenticator}
+		field += ".authentication.oidc.authenticator"
 	} else {
 		names = []string{authentication.APIKey.Authenticator}
 		field += ".authentication.api_key.authenticator"
@@ -123,7 +137,7 @@ func resolveAccessAuthenticators(known map[string]gatewayapi.Authenticator, serv
 	var selected []gatewayapi.Authenticator
 	for _, name := range names {
 		authenticator := known[name]
-		if authentication.JWT != nil && authenticator.JWT == nil || authentication.APIKey != nil && authenticator.APIKey == nil {
+		if authentication.JWT != nil && authenticator.JWT == nil || authentication.APIKey != nil && authenticator.APIKey == nil || authentication.OIDC != nil && authenticator.OIDC == nil {
 			return nil, fmt.Errorf("%s references authenticator %q of the wrong type", field, name)
 		}
 		selected = append(selected, authenticator)
@@ -440,6 +454,7 @@ func cloneAuthentication(authentication gatewayapi.Authentication) gatewayapi.Au
 		authentication.JWT = &gatewayapi.JWTAuthentication{Providers: slices.Clone(authentication.JWT.Providers)}
 	}
 	authentication.APIKey = clonePointer(authentication.APIKey)
+	authentication.OIDC = clonePointer(authentication.OIDC)
 	return authentication
 }
 

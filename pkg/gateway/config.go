@@ -44,6 +44,7 @@ type resolvedServer struct {
 	hasJWT         bool
 	hasAPIKey      bool
 	mtls           gatewayapi.Authenticator
+	oidc           []*resolvedOIDC
 }
 
 type resolvedAPIBinding struct {
@@ -57,6 +58,7 @@ type resolvedAccess struct {
 	*gatewayapi.Access
 	id             string
 	authenticators []gatewayapi.Authenticator
+	oidc           *resolvedOIDC
 }
 
 func validateAPI(name string, api gatewayapi.API, hasKubernetes bool) error {
@@ -245,6 +247,14 @@ func withDefaultsConfig(c gatewayapi.Config) gatewayapi.Config {
 	}
 	c.Observability = withDefaultsObservabilityConfig(c.Observability, c.Node.Cluster)
 	for i := range c.Servers {
+		for j := range c.Servers[i].APIs {
+			for k := range c.Servers[i].APIs[j].Access {
+				auth := c.Servers[i].APIs[j].Access[k].Authentication
+				if auth != nil && auth.OIDC != nil && auth.OIDC.LogoutPath == "" {
+					auth.OIDC.LogoutPath = defaultOIDCLogoutPath
+				}
+			}
+		}
 		if c.Servers[i].TLSConfig != nil {
 			tlsConfig := withDefaultsServerTLS(*c.Servers[i].TLSConfig)
 			c.Servers[i].TLSConfig = &tlsConfig
@@ -407,8 +417,11 @@ func (c resolvedConfig) caMounts() []gatewayapi.CAConfigMap {
 		}
 	}
 	for _, authenticator := range c.Authenticators {
-		if authenticator.JWT != nil && c.authenticatorUsed(authenticator.Name) {
-			add(authenticator.JWT.JWKS.TrustedCA)
+		if jwt := authenticatorJWT(authenticator); jwt != nil && c.authenticatorUsed(authenticator.Name) {
+			add(jwt.JWKS.TrustedCA)
+		}
+		if authenticator.OIDC != nil && c.authenticatorUsed(authenticator.Name) {
+			add(authenticator.OIDC.TokenEndpoint.TrustedCA)
 		}
 		if authenticator.MTLS != nil && c.authenticatorUsed(authenticator.Name) {
 			add(authenticator.MTLS.TrustedCA)

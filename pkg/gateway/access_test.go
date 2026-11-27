@@ -21,7 +21,7 @@ func TestAccessValidation(t *testing.T) {
 		{"missing label", "exactly one of tenant or name", func(c *gatewayapi.Config) { c.Servers[0].APIs[0].Access[0].Name = "" }},
 		{"both labels", "exactly one of tenant or name", func(c *gatewayapi.Config) { c.Servers[0].APIs[0].Access[0].Tenant = "tenant-a" }},
 		{"missing authentication", ".authentication must select", func(c *gatewayapi.Config) { c.Servers[0].APIs[0].Access[0].Authentication = nil }},
-		{"both credential types", "exactly one of jwt or api_key", func(c *gatewayapi.Config) {
+		{"both credential types", "exactly one of jwt, oidc, or api_key", func(c *gatewayapi.Config) {
 			c.Servers[0].APIs[0].Access[0].Authentication.APIKey = &gatewayapi.AuthenticatorReference{Authenticator: "writer-key"}
 		}},
 		{"empty providers", "jwt.providers must not be empty", func(c *gatewayapi.Config) { c.Servers[0].APIs[0].Access[0].Authentication.JWT.Providers = nil }},

@@ -43,6 +43,7 @@ type AttributeSource struct {
 type Authenticator struct {
 	Name       string               `yaml:"name"`
 	JWT        *JWTAuthenticator    `yaml:"jwt,omitempty"`
+	OIDC       *OIDCAuthenticator   `yaml:"oidc,omitempty"`
 	APIKey     *APIKeyAuthenticator `yaml:"api_key,omitempty"`
 	MTLS       *MTLSAuthenticator   `yaml:"mtls,omitempty"`
 	Attributes []AttributeSource    `yaml:"attributes,omitempty"`
@@ -51,12 +52,47 @@ type Authenticator struct {
 // Authentication selects one credential type for an access entry.
 type Authentication struct {
 	JWT    *JWTAuthentication      `yaml:"jwt,omitempty"`
+	OIDC   *OIDCAuthentication     `yaml:"oidc,omitempty"`
 	APIKey *AuthenticatorReference `yaml:"api_key,omitempty"`
 }
 
 // JWTAuthentication selects the issuers trusted by one access entry.
 type JWTAuthentication struct {
 	Providers []string `yaml:"providers"`
+}
+
+// OIDCAuthentication selects a browser login flow for an access entry.
+type OIDCAuthentication struct {
+	Authenticator string `yaml:"authenticator"`
+	RedirectURI   string `yaml:"redirect_uri"`
+	LogoutPath    string `yaml:"logout_path,omitempty"`
+}
+
+// OIDCAuthenticator exchanges authorization codes and verifies ID tokens.
+type OIDCAuthenticator struct {
+	Issuer                string            `yaml:"issuer"`
+	JWKS                  JWKSConfig        `yaml:"jwks"`
+	AuthorizationEndpoint string            `yaml:"authorization_endpoint"`
+	TokenEndpoint         OIDCTokenEndpoint `yaml:"token_endpoint"`
+	ClientID              string            `yaml:"client_id"`
+	Credentials           OIDCCredentials   `yaml:"credentials"`
+	Scopes                []string          `yaml:"scopes,omitempty"`
+}
+
+// OIDCTokenEndpoint configures the HTTPS token exchange.
+type OIDCTokenEndpoint struct {
+	URI             string     `yaml:"uri"`
+	Timeout         *Duration  `yaml:"timeout,omitempty"`
+	ConnectTimeout  *Duration  `yaml:"connect_timeout,omitempty"`
+	DNSLookupFamily string     `yaml:"dns_lookup_family,omitempty"`
+	TrustedCA       *TrustedCA `yaml:"trusted_ca,omitempty"`
+}
+
+// OIDCCredentials references externally supplied files or a Kubernetes Secret.
+type OIDCCredentials struct {
+	Secret           string `yaml:"secret,omitempty"`
+	ClientSecretFile string `yaml:"client_secret_file,omitempty"`
+	HMACSecretFile   string `yaml:"hmac_secret_file,omitempty"`
 }
 
 // AuthenticatorReference selects one named credential validator.
