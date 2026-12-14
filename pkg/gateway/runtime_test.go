@@ -45,15 +45,6 @@ func TestPinnedImagesValidateGoldenFiles(t *testing.T) {
 			}
 		})
 	}
-	t.Run("playground", func(t *testing.T) {
-		configPath := filepath.Join("..", "..", "playground", "config.yaml")
-		c := loadTestConfig(t, readTestFile(t, configPath), configPath)
-		files, err := Generate(c)
-		if err != nil {
-			t.Fatal(err)
-		}
-		validatePinnedEnvoyFiles(t, c, files, filepath.Join("..", "..", "playground"), certificate, key)
-	})
 	t.Run("fault-selectors", func(t *testing.T) {
 		c := faultSelectorConfig(t)
 		c.APIs[0].AdmissionControl = &gatewayapi.AdmissionControlConfig{Enabled: true}

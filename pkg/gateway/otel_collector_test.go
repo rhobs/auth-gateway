@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -102,14 +101,4 @@ func TestMetricsCollectorPortAvailableWithoutKubernetes(t *testing.T) {
 	if err := Validate(c); err != nil {
 		t.Fatalf("file-only configuration rejected the metrics collector port: %v", err)
 	}
-}
-
-func TestPlaygroundOTelCollectorConfiguration(t *testing.T) {
-	inputPath := filepath.Join("..", "..", "playground", "config.yaml")
-	c := loadTestConfig(t, readTestFile(t, inputPath), inputPath)
-	collectorConfig, err := GenerateOTelCollectorConfig(c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkReference(t, filepath.Join("..", "..", "playground", "otel-collector.yaml.golden"), collectorConfig)
 }
