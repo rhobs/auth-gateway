@@ -242,46 +242,64 @@ func (c *client) token(user, origin string) (string, error) {
 }
 
 func TestMain(m *testing.M) {
-	c, err := newClient()
-	if err == nil {
-		suite.started = time.Now()
-		suite.tokens = make(map[string]string)
-		suite.keys = make(map[string]string)
-		err = poll(2*time.Minute, func() error {
-			for _, user := range []string{"alice", "bob", "reader", "unassigned"} {
-				token, err := c.token(user, issuer)
-				if err != nil {
-					return err
-				}
-				suite.tokens[user] = token
-			}
-			res, err := c.do(request{method: "GET", target: apiOrigin + "/prometheus/api/v1/query?query=up"})
-			if err != nil {
-				return err
-			}
-			if res.status != 401 {
-				return fmt.Errorf("gateway not ready (HTTP %d)", res.status)
-			}
-			return nil
-		})
-		if err == nil {
-			for _, tenant := range tenants {
-				for _, resource := range []string{"metrics", "logs", "alerts"} {
-					name := tenant.name + "-" + resource
-					key, readErr := os.ReadFile(filepath.Join("..", "generated", "writers", name+".key"))
-					if readErr != nil {
-						err = fmt.Errorf("demo key %s unavailable; run make sandbox-test", name)
-						break
-					}
-					suite.keys[name] = string(key)
-				}
-			}
-		}
-		c.transport.CloseIdleConnections()
-	}
-	if err != nil {
+	if err := setupSuite(); err != nil {
 		fmt.Fprintln(os.Stderr, "sandbox conformance setup:", err)
 		os.Exit(1)
 	}
 	os.Exit(m.Run())
+}
+
+func setupSuite() error {
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	defer c.transport.CloseIdleConnections()
+	suite.started = time.Now()
+	suite.tokens = make(map[string]string)
+	suite.keys = make(map[string]string)
+	for _, tenant := range tenants {
+		for _, resource := range []string{"metrics", "logs", "alerts"} {
+			name := tenant.name + "-" + resource
+			key, err := os.ReadFile(filepath.Join("..", "generated", "writers", name+".key"))
+			if err != nil {
+				return fmt.Errorf("demo key %s unavailable; run make sandbox-test", name)
+			}
+			suite.keys[name] = string(key)
+		}
+	}
+	return poll(2*time.Minute, func() error {
+		for _, user := range []string{"alice", "bob", "reader", "unassigned"} {
+			token, err := c.token(user, issuer)
+			if err != nil {
+				return err
+			}
+			suite.tokens[user] = token
+		}
+		return sandboxReady(c)
+	})
+}
+
+func sandboxReady(c *client) error {
+	for _, tenant := range tenants {
+		res, err := c.do(queryRequest("/prometheus/api/v1/query", "GET", "up", reader(tenant)))
+		if err != nil {
+			return err
+		}
+		if err := scopedQuery(res, tenant.name); err != nil {
+			return fmt.Errorf("%s metrics readiness: %w", tenant.name, err)
+		}
+		for _, service := range []string{"alertmanager", "prometheus"} {
+			browser, err := newClient()
+			if err != nil {
+				return err
+			}
+			err = browser.tryLogin(uiOrigin(tenant.name, service), tenant.user)
+			browser.transport.CloseIdleConnections()
+			if err != nil {
+				return fmt.Errorf("%s %s browser readiness: %w", tenant.name, service, err)
+			}
+		}
+	}
+	return nil
 }

@@ -4,6 +4,7 @@ package conformance
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -25,16 +26,31 @@ func uiLanding(service string) string {
 
 func (c *client) login(t *testing.T, origin, user string) {
 	t.Helper()
-	page := c.call(t, request{method: "GET", target: origin + "/"})
-	status(t, page, 200)
+	if err := c.tryLogin(origin, user); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (c *client) tryLogin(origin, user string) error {
+	page, err := c.do(request{method: "GET", target: origin + "/"})
+	if err != nil {
+		return err
+	}
+	if page.status != http.StatusOK {
+		return fmt.Errorf("sign-in page returned HTTP %d", page.status)
+	}
 	if !strings.HasPrefix(page.url.String(), issuer+"/") || !bytes.Contains(page.body, []byte("Sandbox sign in")) {
-		t.Fatal("UI did not redirect to mock sign-in")
+		return fmt.Errorf("UI did not redirect to mock sign-in")
 	}
 	form := url.Values{"username": {user}}
-	completed := c.call(t, request{method: "POST", target: page.url.String(), headers: http.Header{"Content-Type": {"application/x-www-form-urlencoded"}}, body: []byte(form.Encode())})
-	if completed.status != 200 || !strings.HasPrefix(completed.url.String(), origin+"/") {
-		t.Fatalf("browser login failed (HTTP %d)", completed.status)
+	completed, err := c.do(request{method: "POST", target: page.url.String(), headers: http.Header{"Content-Type": {"application/x-www-form-urlencoded"}}, body: []byte(form.Encode())})
+	if err != nil {
+		return err
 	}
+	if completed.status != 200 || !strings.HasPrefix(completed.url.String(), origin+"/") {
+		return fmt.Errorf("browser login failed (HTTP %d)", completed.status)
+	}
+	return nil
 }
 
 func TestOIDCAuthorizationRedirect(t *testing.T) {
