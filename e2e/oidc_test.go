@@ -168,6 +168,7 @@ var _ = Describe("OIDC browser login", Label("gateway", "oidc", "authentication"
 			}
 		}
 		for _, headers := range []http.Header{{"Origin": {origin}}, {"Referer": {origin + "/page?values=a,b"}}} {
+			headers.Set("Content-Type", "text/plain")
 			status, body := expectUpstreamRequestDelta(ctx, adminAddress, "api-alertmanager", "same-origin write", 1, func() (int, []byte, error) {
 				res := browser.request(ctx, http.MethodPost, target, "allowed write", headers)
 				return res.status, res.body, nil
@@ -177,6 +178,7 @@ var _ = Describe("OIDC browser login", Label("gateway", "oidc", "authentication"
 			Expect(err).NotTo(HaveOccurred())
 			Expect(echo.Method).To(Equal(http.MethodPost))
 			Expect(echo.URL).To(HaveSuffix("/anything"))
+			Expect(headerValue(echo.Headers, "Content-Type")).To(Equal("text/plain"))
 			Expect(echo.Data).To(Equal("allowed write"))
 		}
 	}, NodeTimeout(3*time.Minute))
