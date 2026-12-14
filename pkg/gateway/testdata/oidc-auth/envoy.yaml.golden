@@ -193,6 +193,11 @@ static_resources:
                             mutations:
                                 request_mutations:
                                     - remove: x-auth-gateway-request-validation-pending
+                        - name: envoy.filters.http.csrf
+                          typed_config:
+                            '@type': type.googleapis.com/envoy.extensions.filters.http.csrf.v3.CsrfPolicy
+                            filter_enabled:
+                                default_value: {}
                         - name: envoy.filters.http.oauth2
                           typed_config:
                             '@type': type.googleapis.com/envoy.extensions.filters.http.oauth2.v3.OAuth2
@@ -503,6 +508,11 @@ static_resources:
                                                                         string_match:
                                                                             safe_regex:
                                                                                 regex: ^[^\x00-\x1f\x7f]+$
+                                    envoy.filters.http.csrf:
+                                        '@type': type.googleapis.com/envoy.extensions.filters.http.csrf.v3.CsrfPolicy
+                                        filter_enabled:
+                                            default_value:
+                                                numerator: 100
                                     envoy.filters.http.header_mutation:
                                         '@type': type.googleapis.com/envoy.extensions.filters.http.header_mutation.v3.HeaderMutationPerRoute
                                         mutations:

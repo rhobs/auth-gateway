@@ -520,6 +520,11 @@ Entries sharing an OIDC authenticator, callback URL, and logout path on one
 server share a session. Other flows require distinct callback and logout paths
 and receive separate cookies. Cookies are encrypted, Secure, HttpOnly,
 host-only, and `SameSite=Lax`. Redirects use the configured callback origin.
+OIDC application routes require a matching source host and port in `Origin`
+or, when absent, `Referer` for POST, PUT, PATCH, and DELETE. Missing or mismatched
+sources return `403`; this also applies to read-only POST query requests.
+Callback and logout routes retain their GET-only behavior. These CSRF checks
+do not apply to bearer-JWT or API-key access entries.
 Client-secret and cookie-key changes require an explicit Deployment rollout.
 See the [OIDC guide](auth/oidc.md) for an Alertmanager example.
 

@@ -179,6 +179,58 @@ func TestOIDCReadAndWriteRoles(t *testing.T) {
 	}
 }
 
+func TestOIDCCSRF(t *testing.T) {
+	c := testClient(t)
+	origin := uiOrigin("tenant-a", "alertmanager")
+	c.login(t, origin, "alice")
+	c.noRedirects()
+	api := c.alertmanagerAt(t, origin, credentials{})
+	for _, test := range []struct {
+		name, source, referer string
+		want                  int
+	}{
+		{"missing source", "", "", 403},
+		{"foreign origin", "https://evil.127.0.0.1.nip.io:9443", "", 403},
+		{"null origin", "null", "", 403},
+		{"malformed origin", "not-an-origin", "", 403},
+		{"wrong port", "https://tenant-a.alertmanager.127.0.0.1.nip.io:9444", "", 403},
+		{"foreign referer", "", "https://evil.127.0.0.1.nip.io:9443/", 403},
+		{"foreign origin with matching referer", "https://evil.127.0.0.1.nip.io:9443", origin + "/", 403},
+		{"matching origin", origin, "", 200},
+		{"matching referer", "", origin + "/?values=a,b", 200},
+		{"matching origin with foreign referer", origin, "https://evil.127.0.0.1.nip.io:9443/", 200},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			name := unique(t)
+			t.Cleanup(func() {
+				headers := jsonHeaders()
+				headers.Set("Origin", origin)
+				res, err := c.do(request{method: "POST", target: origin + "/api/v2/alerts", headers: headers, body: jsonBody(t, alertBody(name, true))})
+				if err != nil || res.status != 200 {
+					t.Error("could not expire test alert")
+				}
+			})
+			headers := jsonHeaders()
+			if test.source != "" {
+				headers.Set("Origin", test.source)
+			}
+			if test.referer != "" {
+				headers.Set("Referer", test.referer)
+			}
+			res := c.call(t, request{method: "POST", target: origin + "/api/v2/alerts", headers: headers, body: jsonBody(t, alertBody(name, false))})
+			status(t, res, test.want)
+			if test.want == 403 {
+				result, err := api.Alert.GetAlerts(amalert.NewGetAlertsParamsWithContext(t.Context()).WithFilter(alertFilters(name, "")))
+				apiOK(t, err)
+				if len(result.Payload) != 0 {
+					t.Fatal("CSRF request created an alert")
+				}
+			}
+		})
+	}
+	status(t, c.call(t, request{method: "GET", target: origin + "/api/v2/alerts", headers: http.Header{"Origin": {"https://evil.127.0.0.1.nip.io:9443"}}}), 200)
+}
+
 func TestOIDCControlPaths(t *testing.T) {
 	for _, service := range []string{"alertmanager", "prometheus"} {
 		t.Run(service, func(t *testing.T) {

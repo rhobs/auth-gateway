@@ -190,11 +190,15 @@ func protectedHTTPFilters(c resolvedConfig, filters []*hcm.HttpFilter, hosts []i
 		filters = append(filters, peer, cardinality)
 	}
 	if c.usesOIDC() {
+		csrf, err := oidcCSRFFilter()
+		if err != nil {
+			return nil, err
+		}
 		oidc, err := oidcHTTPFilter()
 		if err != nil {
 			return nil, err
 		}
-		filters = append(filters, oidc)
+		filters = append(filters, csrf, oidc)
 	}
 	if usesJWT {
 		jwt, err := jwtHTTPFilter(c, indexes)

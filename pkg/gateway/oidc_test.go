@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	csrf "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/csrf/v3"
 	jwt "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/jwt_authn/v3"
 	oauth "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/oauth2/v3"
 	gatewayapi "github.com/rhobs/auth-gateway/pkg/api"
@@ -176,5 +177,53 @@ func TestOIDCFlowSharingAndPathIsolation(t *testing.T) {
 	resolved = resolveTestConfig(t, c)
 	if len(resolved.servers[0].oidc) != 2 || resolved.servers[0].bindings[0].access[0].oidc.id == resolved.servers[0].bindings[1].access[0].oidc.id {
 		t.Fatal("different flows must have independent cookie identities")
+	}
+}
+
+func TestOIDCCSRFOnlyAppliesToBrowserRoutes(t *testing.T) {
+	files, err := Generate(loadConfigCase(t, "oidc-auth"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := firstHTTPManager(t, files.EnvoyBootstrap.Contents)
+	csrfIndex, oauthIndex := -1, -1
+	for index, filter := range manager.HttpFilters {
+		if filter.Name == "envoy.filters.http.oauth2" {
+			oauthIndex = index
+		}
+		if filter.Name != "envoy.filters.http.csrf" {
+			continue
+		}
+		csrfIndex = index
+		var policy csrf.CsrfPolicy
+		if err := filter.GetTypedConfig().UnmarshalTo(&policy); err != nil {
+			t.Fatal(err)
+		}
+		if policy.FilterEnabled == nil || policy.FilterEnabled.DefaultValue == nil || policy.FilterEnabled.DefaultValue.Numerator != 0 {
+			t.Fatal("CSRF must default to disabled outside browser routes")
+		}
+	}
+	if csrfIndex < 0 || oauthIndex < 0 || csrfIndex >= oauthIndex {
+		t.Fatal("CSRF must run before browser login")
+	}
+	for _, r := range manager.GetRouteConfig().VirtualHosts[0].Routes {
+		config := r.TypedPerFilterConfig["envoy.filters.http.csrf"]
+		browser := r.GetRoute() != nil && r.TypedPerFilterConfig["envoy.filters.http.oauth2"] != nil
+		if !browser {
+			if config != nil {
+				t.Fatalf("control or fallback route %q must not enable CSRF", r.Name)
+			}
+			continue
+		}
+		var policy csrf.CsrfPolicy
+		if config == nil {
+			t.Fatalf("browser route %q has no CSRF policy", r.Name)
+		}
+		if err := config.UnmarshalTo(&policy); err != nil {
+			t.Fatal(err)
+		}
+		if policy.GetFilterEnabled().GetDefaultValue().GetNumerator() != 100 || policy.ShadowEnabled != nil || len(policy.AdditionalOrigins) != 0 {
+			t.Fatal("browser CSRF must be enforced for every request without additional origins")
+		}
 	}
 }

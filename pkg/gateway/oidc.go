@@ -12,12 +12,14 @@ import (
 	cluster "github.com/envoyproxy/go-control-plane/envoy/config/cluster/v3"
 	core "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	route "github.com/envoyproxy/go-control-plane/envoy/config/route/v3"
+	csrf "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/csrf/v3"
 	lua "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/lua/v3"
 	oauth "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/oauth2/v3"
 	httpRBAC "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/rbac/v3"
 	hcm "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/network/http_connection_manager/v3"
 	tls "github.com/envoyproxy/go-control-plane/envoy/extensions/transport_sockets/tls/v3"
 	matcher "github.com/envoyproxy/go-control-plane/envoy/type/matcher/v3"
+	envoytype "github.com/envoyproxy/go-control-plane/envoy/type/v3"
 	gatewayapi "github.com/rhobs/auth-gateway/pkg/api"
 	"google.golang.org/protobuf/types/known/anypb"
 	appsv1 "k8s.io/api/apps/v1"
@@ -27,6 +29,7 @@ import (
 
 const (
 	oidcFilterName        = "envoy.filters.http.oauth2"
+	csrfFilterName        = "envoy.filters.http.csrf"
 	oidcIDTokenHeader     = "x-auth-gateway-oidc-id-token"
 	oidcCookieFilterName  = "auth_gateway.oidc.cookies"
 	oidcSecretDirectory   = "/etc/auth-gateway-oidc"
@@ -230,6 +233,20 @@ func oidcHTTPFilter() (*hcm.HttpFilter, error) {
 		return nil, err
 	}
 	return &hcm.HttpFilter{Name: oidcFilterName, ConfigType: &hcm.HttpFilter_TypedConfig{TypedConfig: packed}}, nil
+}
+
+func oidcCSRFConfig(percentage uint32) (*anypb.Any, error) {
+	return packEnvoy(&csrf.CsrfPolicy{FilterEnabled: &core.RuntimeFractionalPercent{
+		DefaultValue: &envoytype.FractionalPercent{Numerator: percentage, Denominator: envoytype.FractionalPercent_HUNDRED},
+	}})
+}
+
+func oidcCSRFFilter() (*hcm.HttpFilter, error) {
+	config, err := oidcCSRFConfig(0)
+	if err != nil {
+		return nil, err
+	}
+	return &hcm.HttpFilter{Name: csrfFilterName, ConfigType: &hcm.HttpFilter_TypedConfig{TypedConfig: config}}, nil
 }
 
 func oidcPath(value string) *matcher.PathMatcher {

@@ -65,6 +65,8 @@ API paths are:
 Alertmanager GET and HEAD routes require `alerts:read`. POST and DELETE
 routes require `alerts:write`. This applies to both API and browser access.
 Conformance tests verify UI reads succeed and UI writes are denied for Reader.
+Browser POST and DELETE requests also require a matching `Origin` or `Referer`;
+missing or foreign sources return `403` even with a valid session.
 
 API reads use `Authorization: Bearer ...` and `X-Tenant: tenant-a` or
 `tenant-b`. This includes POST requests to query endpoints. The mock token
@@ -147,7 +149,7 @@ The suite covers:
 - Loki push and OTLP ingestion with subsequent scoped reads.
 - Alert label replacement, filtered alert groups, silence matcher replacement,
   silence CRUD, and rejection of foreign silence reads, updates, and deletion.
-- OIDC redirects, PKCE/state, callbacks, host-only secure cookies, tenant/role
+- OIDC redirects, PKCE/state, callbacks, CSRF origin checks, host-only secure cookies, tenant/role
   checks, logout, and session isolation across UI hosts.
 - Managed-service traces and shared trace IDs across gateway, authorization,
   processing, and backend spans. The issuer is treated as external.

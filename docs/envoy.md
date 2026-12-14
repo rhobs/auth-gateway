@@ -86,7 +86,16 @@ identity headers before forwarding.
 
 ### OIDC browser sessions
 
-The native [OAuth2 filter](https://www.envoyproxy.io/docs/envoy/v1.39.0/configuration/http/http_filters/oauth2_filter) runs before `jwt_authn` on OIDC access routes.
+The native [CSRF filter](https://www.envoyproxy.io/docs/envoy/v1.39.1/configuration/http/http_filters/csrf_filter)
+runs before OAuth2. Its filter-level policy is disabled; OIDC application routes
+enable it at 100%, without additional allowed origins. POST,
+PUT, PATCH, and DELETE require a source host and port matching the request's
+authority. The filter uses `Origin`, falling back to `Referer` when absent,
+and rejects missing or mismatched sources with `403`. Other authentication
+types, public routes, and generated control and fallback routes retain the
+disabled policy.
+
+The native [OAuth2 filter](https://www.envoyproxy.io/docs/envoy/v1.39.1/configuration/http/http_filters/oauth2_filter) runs before `jwt_authn` on OIDC access routes.
 Per-route OAuth2 configuration handles authorization-code exchange, PKCE,
 CSRF state, encrypted session cookies, refresh, and local logout. Callback
 and logout routes run the same OAuth2 configuration and never reach an API

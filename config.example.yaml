@@ -347,6 +347,7 @@ servers:
               oidc:
                 authenticator: browser-sso
                 redirect_uri: https://alerts.example.com/oauth2/callback
+                # Browser writes require a matching Origin or Referer header.
                 # logout_path: /oauth2/logout # Default, local session logout.
             authorization:
               grants:

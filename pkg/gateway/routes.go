@@ -517,6 +517,11 @@ func addAccessRouteConfigs(c resolvedConfig, generated *route.Route, access reso
 			return err
 		}
 		generated.TypedPerFilterConfig[oidcFilterName] = config
+		csrf, err := oidcCSRFConfig(100)
+		if err != nil {
+			return err
+		}
+		generated.TypedPerFilterConfig[csrfFilterName] = csrf
 	}
 	headers := accessHeaderNames(access.Match)
 	if access.Authentication != nil {

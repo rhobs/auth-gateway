@@ -18,8 +18,9 @@ import (
 )
 
 type authTransport struct {
-	base http.RoundTripper
-	auth credentials
+	base   http.RoundTripper
+	auth   credentials
+	origin string
 }
 
 func (r *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -33,18 +34,21 @@ func (r *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if r.auth.tenant != "" {
 		copy.Header.Set("X-Tenant", r.auth.tenant)
 	}
+	if r.origin != "" {
+		copy.Header.Set("Origin", r.origin)
+	}
 	return r.base.RoundTrip(copy)
 }
 
-func (c *client) authenticated(auth credentials) *http.Client {
+func (c *client) authenticated(auth credentials, origin string) *http.Client {
 	copy := *c.http
-	copy.Transport = &authTransport{base: c.http.Transport, auth: auth}
+	copy.Transport = &authTransport{base: c.http.Transport, auth: auth, origin: origin}
 	return &copy
 }
 
 func (c *client) prometheus(t *testing.T, auth credentials) promv1.API {
 	t.Helper()
-	api, err := promclient.NewClient(promclient.Config{Address: apiOrigin + "/prometheus", Client: c.authenticated(auth)})
+	api, err := promclient.NewClient(promclient.Config{Address: apiOrigin + "/prometheus", Client: c.authenticated(auth, "")})
 	if err != nil {
 		t.Fatal("create official Prometheus client")
 	}
@@ -62,7 +66,11 @@ func (c *client) alertmanagerAt(t *testing.T, origin string, auth credentials) *
 	if err != nil {
 		t.Fatal("invalid Alertmanager origin")
 	}
-	transport := httptransport.NewWithClient(u.Host, u.JoinPath("api/v2").Path, []string{u.Scheme}, c.authenticated(auth))
+	browserOrigin := ""
+	if auth.token == "" && auth.key == "" {
+		browserOrigin = u.Scheme + "://" + u.Host
+	}
+	transport := httptransport.NewWithClient(u.Host, u.JoinPath("api/v2").Path, []string{u.Scheme}, c.authenticated(auth, browserOrigin))
 	transport.Debug = false
 	return amclient.New(transport, strfmt.Default)
 }

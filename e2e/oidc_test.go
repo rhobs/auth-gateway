@@ -131,7 +131,7 @@ var _ = Describe("OIDC browser login", Label("gateway", "oidc", "authentication"
 		original := "https://" + oidcUIHost + "/anything/alerts?view=active"
 		browser.login(ctx, original, "")
 		status, body := expectUpstreamRequestDelta(ctx, adminAddress, "api-alertmanager", "OIDC session", 1, func() (int, []byte, error) {
-			response := browser.request(ctx, http.MethodPost, original, "silence request", http.Header{"Content-Type": {"text/plain"}, "X-Forwarded-User": {"spoofed"}, "X-Forwarded-Email": {"spoofed"}, "Authorization": {"Bearer spoofed"}, "X-Auth-Gateway-Oidc-Id-Token": {"spoofed"}, "Cookie": {"app=keep"}})
+			response := browser.request(ctx, http.MethodPost, original, "silence request", http.Header{"Content-Type": {"text/plain"}, "Origin": {"https://" + oidcUIHost}, "X-Forwarded-User": {"spoofed"}, "X-Forwarded-Email": {"spoofed"}, "Authorization": {"Bearer spoofed"}, "X-Auth-Gateway-Oidc-Id-Token": {"spoofed"}, "Cookie": {"app=keep"}})
 			return response.status, response.body, nil
 		})
 		Expect(status).To(Equal(http.StatusOK), string(body))
@@ -146,6 +146,40 @@ var _ = Describe("OIDC browser login", Label("gateway", "oidc", "authentication"
 		Expect(headerValue(echo.Headers, "X-Auth-Gateway-Oidc-Id-Token")).To(BeEmpty())
 		Expect(headerValue(echo.Headers, "Cookie")).To(Equal("app=keep"))
 	})
+
+	It("rejects untrusted browser write origins before the backend", func(ctx SpecContext) {
+		browser := newBrowser()
+		origin := "https://" + oidcUIHost
+		target := origin + "/anything"
+		browser.login(ctx, target, "")
+		for _, headers := range []http.Header{
+			nil,
+			{"Origin": {"https://evil.example.test"}},
+			{"Origin": {"null"}},
+			{"Origin": {origin + ":8443"}},
+			{"Referer": {"https://evil.example.test/page"}},
+			{"Origin": {"https://evil.example.test"}, "Referer": {origin + "/page"}},
+		} {
+			for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+				expectDeniedBeforeUpstream(ctx, adminAddress, "api-alertmanager", "CSRF "+method, http.StatusForbidden, func() (int, []byte, error) {
+					res := browser.request(ctx, method, target, "blocked write", headers)
+					return res.status, res.body, nil
+				})
+			}
+		}
+		for _, headers := range []http.Header{{"Origin": {origin}}, {"Referer": {origin + "/page?values=a,b"}}} {
+			status, body := expectUpstreamRequestDelta(ctx, adminAddress, "api-alertmanager", "same-origin write", 1, func() (int, []byte, error) {
+				res := browser.request(ctx, http.MethodPost, target, "allowed write", headers)
+				return res.status, res.body, nil
+			})
+			Expect(status).To(Equal(http.StatusOK), string(body))
+			echo, err := decodeHTTPBinEcho(body)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(echo.Method).To(Equal(http.MethodPost))
+			Expect(echo.URL).To(HaveSuffix("/anything"))
+			Expect(echo.Data).To(Equal("allowed write"))
+		}
+	}, NodeTimeout(3*time.Minute))
 
 	It("denies untrusted ID tokens and users outside the required group before the backend", func(ctx SpecContext) {
 		for _, test := range []struct {

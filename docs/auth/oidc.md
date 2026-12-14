@@ -131,11 +131,24 @@ startup. Credential changes, including Secret rotation, require an explicit
 Deployment rollout. Rotating the cookie key invalidates existing sessions.
 
 Session cookies are encrypted, Secure, HttpOnly, host-only, and use
-`SameSite=Lax` with the `__Host-auth-gateway-` prefix. Applications retain
-responsibility for CSRF protection on mutating endpoints. Keep ID-token claims
+`SameSite=Lax` with the `__Host-auth-gateway-` prefix. Keep ID-token claims
 small enough for browser cookie limits. Refresh tokens are used when the
 provider supplies them; refreshed ID-token claims are verified again before
 access rules run.
+
+OIDC application routes enforce CSRF protection on POST, PUT, PATCH, and DELETE
+requests. The gateway checks `Origin`, falling back to `Referer` when `Origin`
+is absent. The source host and port must match the request's host and port;
+missing, null, or mismatched sources receive `403` before login or forwarding.
+Browsers normally supply these headers. Scripts using browser session cookies
+must supply a matching `Origin`, including for read-only POST query endpoints.
+Bearer-JWT and API-key routes do not require these headers. Callback and logout
+paths remain GET-only and use the OAuth flow's state and session checks.
+
+If TLS terminates at an external proxy, preserve the public request host and
+port when forwarding to Envoy so its CSRF check sees the browser's destination.
+Enabling these checks on an existing deployment requires regenerating the
+configuration and explicitly rolling out the Deployment.
 
 Entries with identical OIDC provider, callback URL, and logout path on the same
 server share a session. Other flows use distinct cookies and must have distinct
