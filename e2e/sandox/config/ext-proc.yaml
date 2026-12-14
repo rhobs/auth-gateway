@@ -1,0 +1,85 @@
+# Apply tenant and namespace labels from the gateway's working attributes.
+data_sources:
+  attributes:
+    namespace: auth_gateway.ext_proc
+    key: attributes
+    tenant: tenant_id
+
+alertmanager:
+  upstream: http://alertmanager:9093
+
+tenants:
+  - name: tenant-a
+    alertmanager:
+      path_prefixes:
+        - ''
+        - /alertmanager
+      labels:
+        - name: tenant
+          from_attribute: tenant_id
+        - name: namespace
+          from_attribute: namespace
+    prometheus:
+      path_prefixes:
+        - ''
+        - /prometheus
+      policies:
+        - name: tenant-scope
+          match: 'true'
+          mode: replace
+          matchers:
+            - name: tenant
+              operator: '='
+              from_attribute: tenant_id
+
+    loki:
+      path_prefixes:
+        - ''
+      policies:
+        - name: tenant-scope
+          match: 'true'
+          mode: replace
+          matchers:
+            - name: tenant
+              operator: '='
+              from_attribute: tenant_id
+
+  - name: tenant-b
+    alertmanager:
+      path_prefixes:
+        - ''
+        - /alertmanager
+      labels:
+        - name: tenant
+          from_attribute: tenant_id
+        - name: namespace
+          from_attribute: namespace
+    prometheus:
+      path_prefixes:
+        - ''
+        - /prometheus
+      policies:
+        - name: tenant-scope
+          match: 'true'
+          mode: replace
+          matchers:
+            - name: tenant
+              operator: '='
+              from_attribute: tenant_id
+            - name: namespace
+              operator: '='
+              from_attribute: namespace
+    loki:
+      path_prefixes:
+        - ''
+      policies:
+        - name: tenant-scope
+          match: 'true'
+          mode: replace
+          matchers:
+            - name: tenant
+              operator: '='
+              from_attribute: tenant_id
+            - name: namespace
+              operator: '='
+              from_attribute: namespace

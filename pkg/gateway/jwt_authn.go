@@ -11,6 +11,7 @@ import (
 	core "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	jwt "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/jwt_authn/v3"
 	hcm "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/network/http_connection_manager/v3"
+	matcher "github.com/envoyproxy/go-control-plane/envoy/type/matcher/v3"
 	gatewayapi "github.com/rhobs/auth-gateway/pkg/api"
 	"google.golang.org/protobuf/types/known/anypb"
 )
@@ -104,10 +105,8 @@ func cloneJWKSConfig(j gatewayapi.JWKSConfig) gatewayapi.JWKSConfig {
 }
 
 func validateJWKSConfig(j gatewayapi.JWKSConfig, name string, kubernetes bool) error {
-	switch j.DNSLookupFamily {
-	case "", jwksDNSLookupFamilyAuto, jwksDNSLookupFamilyV4Only, jwksDNSLookupFamilyV6Only, jwksDNSLookupFamilyV4Preferred, jwksDNSLookupFamilyAll:
-	default:
-		return fmt.Errorf("%s.dns_lookup_family must be one of AUTO, V4_ONLY, V6_ONLY, V4_PREFERRED, or ALL", name)
+	if err := validateDNSLookupFamily(name+".dns_lookup_family", j.DNSLookupFamily); err != nil {
+		return err
 	}
 	for _, setting := range []struct {
 		Name  string
@@ -125,6 +124,15 @@ func validateJWKSConfig(j gatewayapi.JWKSConfig, name string, kubernetes bool) e
 	return validateTrustedCA(name+".trusted_ca", j.TrustedCA, kubernetes)
 }
 
+func validateDNSLookupFamily(field, value string) error {
+	switch value {
+	case "", jwksDNSLookupFamilyAuto, jwksDNSLookupFamilyV4Only, jwksDNSLookupFamilyV6Only, jwksDNSLookupFamilyV4Preferred, jwksDNSLookupFamilyAll:
+		return nil
+	default:
+		return fmt.Errorf("%s must be one of AUTO, V4_ONLY, V6_ONLY, V4_PREFERRED, or ALL", field)
+	}
+}
+
 func jwtFilterConfig(c resolvedConfig, serverIndexes ...int) (*jwt.JwtAuthentication, error) {
 	config := &jwt.JwtAuthentication{Providers: map[string]*jwt.JwtProvider{}, RequirementMap: map[string]*jwt.JwtRequirement{}, StripFailureResponse: true}
 	if len(serverIndexes) == 0 {
@@ -137,10 +145,10 @@ func jwtFilterConfig(c resolvedConfig, serverIndexes ...int) (*jwt.JwtAuthentica
 			for _, access := range binding.access {
 				var requirements []*jwt.JwtRequirement
 				for _, authenticator := range access.authenticators {
-					if authenticator.JWT == nil {
+					if authenticatorJWT(authenticator) == nil {
 						continue
 					}
-					provider := authenticator.JWT
+					provider := authenticatorJWT(authenticator)
 					config.Providers[authenticator.Name] = &jwt.JwtProvider{
 						Issuer: provider.Issuer, Audiences: provider.Audiences, RequireExpiration: true,
 						JwksSourceSpecifier: &jwt.JwtProvider_RemoteJwks{RemoteJwks: &jwt.RemoteJwks{
@@ -149,6 +157,10 @@ func jwtFilterConfig(c resolvedConfig, serverIndexes ...int) (*jwt.JwtAuthentica
 						}},
 						FromHeaders:       []*jwt.JwtHeader{{Name: "Authorization", ValuePrefix: "Bearer "}},
 						PayloadInMetadata: authenticator.Name,
+					}
+					if authenticator.OIDC != nil {
+						config.Providers[authenticator.Name].FromHeaders = []*jwt.JwtHeader{{Name: oidcIDTokenHeader}}
+						config.Providers[authenticator.Name].Subjects = &matcher.StringMatcher{MatchPattern: &matcher.StringMatcher_SafeRegex{SafeRegex: envoySafeRegex(".+")}}
 					}
 					requirements = append(requirements, &jwt.JwtRequirement{RequiresType: &jwt.JwtRequirement_ProviderName{ProviderName: authenticator.Name}})
 				}

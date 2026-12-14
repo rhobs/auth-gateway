@@ -34,6 +34,7 @@ func generateBootstrap(c resolvedConfig) (*bootstrap.Bootstrap, error) {
 				FilterChains:                  filterChains,
 			}},
 			Clusters: clusters,
+			Secrets:  oidcSecrets(c),
 		},
 	}
 	if c.Overload != nil {
@@ -58,6 +59,11 @@ func generateClusters(c resolvedConfig) ([]*cluster.Cluster, error) {
 		return nil, err
 	}
 	clusters = append(clusters, jwks...)
+	oidc, err := oidcClusters(c)
+	if err != nil {
+		return nil, err
+	}
+	clusters = append(clusters, oidc...)
 	for _, service := range c.ExtAuthzServices {
 		item, err := extAuthzCluster(service)
 		if err != nil {

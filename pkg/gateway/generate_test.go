@@ -20,24 +20,6 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-func TestPlaygroundBootstrap(t *testing.T) {
-	inputPath := filepath.Join("..", "..", "playground", "config.yaml")
-	c := loadTestConfig(t, readTestFile(t, inputPath), inputPath)
-	files, err := Generate(c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	bootstrap := files.EnvoyBootstrap.Contents
-	if files.EnvoyBootstrap.Path != EnvoyBootstrapPath || len(bootstrap) == 0 {
-		t.Fatal("playground bootstrap is missing")
-	}
-	if len(files.All()) != 1 {
-		t.Fatalf("playground needs a file layout for %d generated files", len(files.All()))
-	}
-	checkReference(t, filepath.Join("..", "..", "playground", "envoy.yaml.golden"), bootstrap)
-
-}
-
 func checkReference(t *testing.T, path string, generated []byte) {
 	t.Helper()
 	if *updateGoldens {

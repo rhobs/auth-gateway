@@ -84,6 +84,37 @@ is denied before the upstream request. Envoy replaces caller values for
 managed output headers and removes bearer tokens, API keys, and internal
 identity headers before forwarding.
 
+### OIDC browser sessions
+
+The native [CSRF filter](https://www.envoyproxy.io/docs/envoy/v1.39.1/configuration/http/http_filters/csrf_filter)
+runs before OAuth2. Its filter-level policy is disabled; OIDC application routes
+enable it at 100%, without additional allowed origins. POST,
+PUT, PATCH, and DELETE require a source host and port matching the request's
+authority. The filter uses `Origin`, falling back to `Referer` when absent,
+and rejects missing or mismatched sources with `403`. Other authentication
+types, public routes, and generated control and fallback routes retain the
+disabled policy.
+
+The native [OAuth2 filter](https://www.envoyproxy.io/docs/envoy/v1.39.1/configuration/http/http_filters/oauth2_filter) runs before `jwt_authn` on OIDC access routes.
+Per-route OAuth2 configuration handles authorization-code exchange, PKCE,
+CSRF state, encrypted session cookies, refresh, and local logout. Callback
+and logout routes run the same OAuth2 configuration and never reach an API
+upstream. Other routes have no OAuth2 configuration.
+Control routes set overall trace sampling to zero, including unsupported
+methods, so callback query strings are not exported in spans.
+
+OAuth2 forwards the decrypted ID token into a reserved internal header after
+session validation. JWT verifies it against the provider JWKS, issuer, expiry, nonempty subject,
+and client-ID audience before RBAC evaluates its claims. Request controls
+remove caller-supplied values of that header. A small Lua filter removes only
+cookies with the reserved gateway prefix before forwarding; native header
+mutation cannot remove individual cookies. Application cookies remain intact.
+
+Redirect origins are fixed to the configured HTTPS callback origin. Cookies
+are host-only, use `SameSite=Lax`, and have distinct names per login flow.
+Identical flows on one server share a session. See the
+[OIDC guide](auth/oidc.md) for provider and Secret requirements.
+
 ### Attribute flow
 
 Each API-level `fixed` attribute is stored as route metadata and copied into
@@ -124,15 +155,16 @@ successful verification of their authenticator. They are not grant sources.
 
 ### External authorization
 
-Each named external service has a verified TLS HTTP/2 Envoy cluster and native
-`ext_authz` filter. The filters are disabled by default and enabled on selected
+Each named external service has an HTTP/2 Envoy cluster and native `ext_authz`
+filter. Its cluster uses plaintext unless `upstream.tls_config` enables verified
+TLS. The filters are disabled by default and enabled on selected
 access routes. The selected filter runs after local JWT, API-key, or mTLS
 authentication and before required-header checks and request processing.
 Entries without local authentication still run the external filter.
 
 The gRPC Check request includes allowlisted request headers, the route's
 API and access labels, declared service and fixed API attributes in
-`auth_gateway.ext_authz.attributes`, and parsed JWT claims in
+`filter_metadata["auth_gateway.ext_authz"]["attributes"]`, and parsed JWT claims in
 `envoy.filters.http.jwt_authn` when JWT authentication ran. One shared Lua
 script per HTTP connection manager copies nonempty scalar attributes from
 filter state into Check metadata after local authentication and before the
@@ -159,8 +191,8 @@ processor selection. Route body buffer overrides use native
 Envoy only raises that limit when it selects a route.
 
 A Lua bridge copies the selected route's nonempty scalar working attributes to
-`auth_gateway.ext_proc.attributes`. Forwarded dynamic metadata includes only that
-namespace and verified JWT payloads. Native request properties are configured
+`filter_metadata["auth_gateway.ext_proc"]["attributes"]`. Forwarded dynamic
+metadata includes only that namespace and verified JWT payloads. Native request properties are configured
 independently through `request_attributes`. Receiving metadata namespaces and
 processor-driven mode overrides remain disabled.
 
@@ -185,13 +217,14 @@ File-based deployments must place generated resources at the paths Envoy reads:
 | Downstream TLS SDS resource for each HTTPS host | `/etc/auth-gateway/server-certificate-N.yaml`  |
 | Client CA SDS resource for each mTLS host       | `/etc/auth-gateway/client-ca-N.yaml`           |
 | API-key ECDS resource, when keys are used       | `/etc/auth-gateway/api-keys/api-keys.yaml`     |
+| OIDC credentials, when configured with a Secret | `/etc/auth-gateway-oidc/NAME/client-secret` and `hmac-secret` |
 | Custom CA bundle                                | Configured absolute path                       |
 
 File-based output does not include downstream certificates, private keys, API
 keys, or custom CA bundles. Provide those files with the configured names and
 permissions. Kubernetes output creates the Envoy Deployment and its ConfigMaps,
-but TLS Secrets, the API-key Secret, and CA ConfigMaps remain external and must
-exist in the gateway namespace. See the [API-key guide](auth/api-key.md) for
+but TLS Secrets, OIDC credential Secrets, the API-key Secret, and CA ConfigMaps
+remain external and must exist in the gateway namespace. See the [API-key guide](auth/api-key.md) for
 the Secret format and the [mTLS guide](auth/mtls.md) for client CA setup.
 
 Kubernetes mounts TLS Secrets, API-key Secrets, and client CA ConfigMaps as
@@ -203,7 +236,9 @@ Envoy keeps the last accepted resource after a failed update.
 
 Changes to routes, authentication, authorization, attribute sources,
 request-header bindings, metric bindings, or other bootstrap data require a
-Deployment rollout. Changes to upstream, external service, or JWKS CA bundles
+Deployment rollout. OIDC client secrets and cookie keys are static file-backed
+secrets; updating their files or Kubernetes Secret also requires a rollout.
+Changes to upstream, external service, or JWKS CA bundles
 require a rollout.
 Client CA ConfigMap updates are watched and take effect on new TLS connections.
 Collector ConfigMap changes require restarting the collector so it reads the

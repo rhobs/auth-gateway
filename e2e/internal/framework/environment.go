@@ -43,6 +43,7 @@ import (
 
 const (
 	defaultClusterContext              = "kind-auth-gateway-e2e"
+	e2eRootEnvironmentVariable         = "AUTH_GATEWAY_E2E_ROOT"
 	fieldManager                       = "auth-gateway-e2e"
 	e2eDirectoryName                   = "e2e"
 	fixtureDirectoryName               = "fixtures"
@@ -108,8 +109,19 @@ func New() (*Environment, error) {
 	}, nil
 }
 
-// Root finds the repository root from the current directory or one of its parents.
+// Root uses AUTH_GATEWAY_E2E_ROOT or searches the current directory and its parents.
 func Root() (string, error) {
+	if root := os.Getenv(e2eRootEnvironmentVariable); root != "" {
+		root, err := filepath.Abs(root)
+		if err != nil {
+			return "", err
+		}
+		fixture := filepath.Join(root, e2eDirectoryName, fixtureDirectoryName, "gateway.yaml")
+		if info, err := os.Stat(fixture); err != nil || info.IsDir() {
+			return "", fmt.Errorf("%s must name the repository root containing e2e/fixtures/gateway.yaml", e2eRootEnvironmentVariable)
+		}
+		return root, nil
+	}
 	dir, err := os.Getwd()
 	if err != nil {
 		return "", err

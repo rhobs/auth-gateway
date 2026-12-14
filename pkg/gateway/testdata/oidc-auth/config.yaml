@@ -1,0 +1,53 @@
+version: 1
+authenticators:
+- name: browser-sso
+  oidc:
+    issuer: https://sso.example.test
+    authorization_endpoint: https://sso.example.test/authorize
+    token_endpoint:
+      uri: https://sso.example.test/token
+    jwks:
+      uri: https://sso.example.test/jwks
+    client_id: alertmanager
+    credentials:
+      secret: browser-sso
+    scopes: [openid, profile, email, groups]
+  attributes:
+  - name: subject
+    from: {claim: [sub]}
+  - name: groups
+    from: {claim: [groups]}
+  - name: email
+    from: {claim: [email]}
+servers:
+- hostname: alerts.example.test
+  tls_config: {secret: alerts-tls}
+  apis:
+  - name: alertmanager
+    access:
+    - name: browser
+      authentication:
+        oidc:
+          authenticator: browser-sso
+          redirect_uri: https://alerts.example.test/oauth2/callback
+      authorization:
+        grants:
+        - authenticator: browser-sso
+          match:
+            attributes:
+            - {name: groups, expression: has, value: observability}
+apis:
+- name: alertmanager
+  upstream: {address: alertmanager, port: 9093}
+  routes:
+  - methods: [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS]
+    path: {expression: prefix, value: /}
+    processing:
+      request_headers:
+      - name: X-Forwarded-User
+        from: {attribute: subject}
+      - name: X-Forwarded-Email
+        from: {attribute: email}
+kubernetes:
+  name: auth-gateway
+  namespace: observability

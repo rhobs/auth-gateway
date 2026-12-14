@@ -8,6 +8,8 @@ import (
 	extauthz "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/ext_authz/v3"
 	jwt "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/jwt_authn/v3"
 	lua "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/lua/v3"
+	tls "github.com/envoyproxy/go-control-plane/envoy/extensions/transport_sockets/tls/v3"
+	upstreamhttp "github.com/envoyproxy/go-control-plane/envoy/extensions/upstreams/http/v3"
 	gatewayapi "github.com/rhobs/auth-gateway/pkg/api"
 )
 
@@ -26,8 +28,8 @@ func TestExternalAuthorizationValidation(t *testing.T) {
 		{"empty grants and external", "authorization must select exactly one", func(c *gatewayapi.Config) {
 			c.Servers[0].APIs[0].Access[0].Authorization.Grants = []gatewayapi.AuthorizationGrant{}
 		}},
-		{"missing service TLS", "ext_authz_services[0].upstream.tls_config is required", func(c *gatewayapi.Config) {
-			c.ExtAuthzServices[0].Upstream.TLSConfig = nil
+		{"invalid service TLS identity", "ext_authz_services[0].upstream.tls_config.server_name", func(c *gatewayapi.Config) {
+			c.ExtAuthzServices[0].Upstream.TLSConfig.ServerName = "invalid name"
 		}},
 		{"HTTP/1 service", "ext_authz_services[0].upstream.http_protocol must be http2", func(c *gatewayapi.Config) {
 			c.ExtAuthzServices[0].Upstream.HTTPProtocol = "http1"
@@ -71,6 +73,50 @@ func TestExternalAuthorizationValidation(t *testing.T) {
 			if err := Validate(c); err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("Validate() = %v, want %q", err, test.want)
 			}
+		})
+	}
+}
+
+func TestExternalAuthorizationUpstreamTransport(t *testing.T) {
+	for _, mode := range []string{"plaintext", "tls"} {
+		t.Run(mode, func(t *testing.T) {
+			c := loadConfigCase(t, "ext-authz")
+			if mode == "plaintext" {
+				c.ExtAuthzServices[0].Upstream.TLSConfig = nil
+			}
+			files, err := Generate(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, cluster := range decodeBootstrap(t, files.EnvoyBootstrap.Contents).GetStaticResources().GetClusters() {
+				if cluster.Name != "ext-authz-policy" {
+					continue
+				}
+				var protocol upstreamhttp.HttpProtocolOptions
+				if err := cluster.TypedExtensionProtocolOptions[upstreamHTTPProtocolOptionsTypeURL].UnmarshalTo(&protocol); err != nil {
+					t.Fatal(err)
+				}
+				if protocol.GetExplicitHttpConfig().GetHttp2ProtocolOptions() == nil {
+					t.Fatal("authorization service must use HTTP/2")
+				}
+				if mode == "plaintext" {
+					if cluster.GetTransportSocket() != nil {
+						t.Fatal("plaintext authorization service has a TLS transport")
+					}
+					return
+				}
+				var transport tls.UpstreamTlsContext
+				if err := cluster.GetTransportSocket().GetTypedConfig().UnmarshalTo(&transport); err != nil {
+					t.Fatal(err)
+				}
+				context := transport.GetCommonTlsContext()
+				validation := context.GetValidationContext()
+				if transport.Sni != "policy.example.test" || !slices.Equal(context.GetAlpnProtocols(), []string{"h2"}) || validation.GetTrustedCa().GetFilename() == "" || len(validation.GetMatchTypedSubjectAltNames()) != 1 || validation.GetMatchTypedSubjectAltNames()[0].GetMatcher().GetExact() != "policy.example.test" {
+					t.Fatal("authorization TLS must verify the service identity and trust")
+				}
+				return
+			}
+			t.Fatal("authorization cluster missing")
 		})
 	}
 }

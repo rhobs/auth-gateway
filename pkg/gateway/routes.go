@@ -338,6 +338,11 @@ func serverVirtualHost(c resolvedConfig, index int, server resolvedServer) (*rou
 		}
 		host.TypedPerFilterConfig[jwtAuthnFilterName] = disabledJWT
 	}
+	oidc, err := oidcRoutes(server)
+	if err != nil {
+		return nil, err
+	}
+	host.Routes = append(host.Routes, oidc...)
 	bindings := make(map[string]resolvedAPIBinding)
 	for _, binding := range server.bindings {
 		bindings[binding.Name] = binding
@@ -506,10 +511,24 @@ func addAccessRouteConfigs(c resolvedConfig, generated *route.Route, access reso
 		}
 		generated.TypedPerFilterConfig[extAuthzAttributeBridgeName] = bridge
 	}
+	if access.oidc != nil {
+		config, err := oidcPerRouteConfig(access.oidc)
+		if err != nil {
+			return err
+		}
+		generated.TypedPerFilterConfig[oidcFilterName] = config
+		csrf, err := oidcCSRFConfig(100)
+		if err != nil {
+			return err
+		}
+		generated.TypedPerFilterConfig[csrfFilterName] = csrf
+	}
 	headers := accessHeaderNames(access.Match)
 	if access.Authentication != nil {
-		if access.Authentication.JWT != nil {
-			headers = append(headers, authorizationHeaderName)
+		if access.Authentication.JWT != nil || access.Authentication.OIDC != nil {
+			if access.Authentication.JWT != nil {
+				headers = append(headers, authorizationHeaderName)
+			}
 			config, err := jwtPerRouteConfig(access)
 			if err != nil {
 				return err

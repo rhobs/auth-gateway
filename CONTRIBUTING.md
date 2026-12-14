@@ -31,6 +31,20 @@ make test-runtime
 make e2e
 ```
 
+For changes to sandbox scenarios or the integration contract with the local
+authorization and processing services, also run:
+
+```sh
+make sandbox-compile
+make sandbox-test
+```
+
+The conformance suite uses the sandbox's real backends and the official
+Prometheus and Alertmanager clients. Its separate Go module keeps those
+dependencies out of the gateway library. `sandbox-compile` needs no running
+services. `sandbox-test` builds and starts Compose, then runs the suite.
+See [the sandbox guide](e2e/sandox/README.md) for required local checkouts.
+
 `make test` runs unit tests and golden comparisons. `make lint` checks formatting,
 tagged code, linters, and Markdown links. The tagged compile command does not
 start a cluster. `make test-runtime` uses Docker to validate checked-in Envoy
@@ -42,6 +56,24 @@ JWT-only iteration, run
 `make -C e2e test GINKGO_ARGS='--label-filter=jwt'`; a filtered run does not
 replace the full suite before handoff.
 
+To keep local Docker configuration, the generated Kind kubeconfig, build files,
+locks, and test binaries under `/tmp`, run:
+
+```sh
+e2e_run_dir=$(mktemp -d /tmp/auth-gateway-e2e.XXXXXX)
+mkdir "$e2e_run_dir/docker" "$e2e_run_dir/tmp"
+DOCKER_CONFIG="$e2e_run_dir/docker" \
+DOCKER_HOST=unix:///var/run/docker.sock \
+KUBECONFIG="$e2e_run_dir/kubeconfig" \
+TMPDIR="$e2e_run_dir/tmp" \
+make e2e E2E_STATE_DIR="$e2e_run_dir/state"
+```
+
+`E2E_STATE_DIR` defaults to `e2e/.state` when invoked from the repository root.
+The Make target supplies the repository root to the compiled suite so fixtures
+can be found when the binary runs from a temporary directory. Override
+`CLUSTER_NAME` to use a different Kind cluster.
+
 ## Test ownership
 
 | Location | Contract |
@@ -51,6 +83,7 @@ replace the full suite before handoff.
 | `pkg/gateway/runtime*_test.go` | Pinned image validation, file reloads, and admission isolation. |
 | `e2e/internal/framework/*_test.go` | Reusable Kubernetes test infrastructure. |
 | `e2e/*_test.go` | Observable routing, authentication, authorization, processing, TLS, reload, and metrics behavior. |
+| `e2e/sandox/conformance/*_test.go` | Authentication, authorization, tenant processing, browser sessions, and tracing against the real Compose services. |
 
 Keep feature implementations and their unit tests in matching files. Keep
 shared test support in `test_helpers_test.go` and fixtures in `pkg/gateway/testdata`.

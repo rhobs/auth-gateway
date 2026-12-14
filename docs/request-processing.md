@@ -97,14 +97,16 @@ curl -X POST https://gateway.example.test/ingest \
 The processor receives the authorized request after credential removal and
 managed header mappings. It can inspect all remaining headers. Resolved scalar API and
 selected access attributes appear under
-`metadata_context.filter_metadata["auth_gateway.ext_proc.attributes"]`, with
+`metadata_context.filter_metadata["auth_gateway.ext_proc"]["attributes"]`, with
 their original names and values. For this example, `operation` is `ingest`.
 Verified JWT payloads appear separately under `envoy.filters.http.jwt_authn`.
 Configured native Envoy properties appear in
 `ProcessingRequest.attributes["envoy.filters.http.ext_proc"]`. The default
 `request_attributes` list is empty; native properties are selected per service.
-Missing or empty working attribute values are omitted. No tenant attribute is
-required.
+Missing or empty working attribute values are omitted. If there are no nonempty
+values, the object is omitted. No tenant attribute is required by the gateway.
+For a processor with namespace and key selectors, use
+`namespace: auth_gateway.ext_proc` and `key: attributes`.
 
 Each access entry or public registration selects one named processor. Requests
 through entries without processing and generated denial, `404`, and `405` routes

@@ -32,6 +32,10 @@ func withDefaultsAuthenticator(authenticator gatewayapi.Authenticator) gatewayap
 	if authenticator.JWT != nil {
 		authenticator.JWT.JWKS = withDefaultsJWKSConfig(authenticator.JWT.JWKS)
 	}
+	if authenticator.OIDC != nil {
+		oidc := withDefaultsOIDC(*authenticator.OIDC)
+		authenticator.OIDC = &oidc
+	}
 	if authenticator.APIKey != nil {
 		apiKey := withDefaultsAPIKeyAuthenticator(*authenticator.APIKey)
 		authenticator.APIKey = &apiKey
@@ -48,6 +52,7 @@ func cloneAuthenticator(authenticator gatewayapi.Authenticator) gatewayapi.Authe
 		authenticator.Attributes = attributes
 	}
 	authenticator.JWT = cloneConfigPointer(authenticator.JWT, cloneJWTAuthenticator)
+	authenticator.OIDC = cloneConfigPointer(authenticator.OIDC, cloneOIDC)
 	authenticator.APIKey = clonePointer(authenticator.APIKey)
 	authenticator.MTLS = cloneConfigPointer(authenticator.MTLS, cloneMTLSAuthenticator)
 	return authenticator
@@ -82,19 +87,23 @@ func validateAuthenticators(c gatewayapi.Config) (map[string]gatewayapi.Authenti
 			return nil, "", fmt.Errorf("duplicate authenticator name %q", authenticator.Name)
 		}
 		types := 0
-		for _, present := range []bool{authenticator.JWT != nil, authenticator.APIKey != nil, authenticator.MTLS != nil} {
+		for _, present := range []bool{authenticator.JWT != nil, authenticator.OIDC != nil, authenticator.APIKey != nil, authenticator.MTLS != nil} {
 			if present {
 				types++
 			}
 		}
 		if types != 1 {
-			return nil, "", fmt.Errorf("%s must set exactly one of jwt, api_key, or mtls", name)
+			return nil, "", fmt.Errorf("%s must set exactly one of jwt, api_key, mtls, or oidc", name)
 		}
 		if authenticator.JWT != nil {
 			if err := validateJWTAuthenticator(name+".jwt", *authenticator.JWT); err != nil {
 				return nil, "", err
 			}
 			if err := validateJWKSConfig(authenticator.JWT.JWKS, name+".jwt.jwks", c.Kubernetes != nil); err != nil {
+				return nil, "", err
+			}
+		} else if authenticator.OIDC != nil {
+			if err := validateOIDC(name+".oidc", *authenticator.OIDC, c.Kubernetes != nil); err != nil {
 				return nil, "", err
 			}
 		} else if authenticator.APIKey != nil {
@@ -284,8 +293,8 @@ func authorizationPerRouteConfig(c resolvedConfig, access resolvedAccess) (*anyp
 func grantPolicy(authenticator gatewayapi.Authenticator, grant gatewayapi.AuthorizationGrant) (*rbac.Policy, error) {
 	var verified *rbac.Principal
 	switch {
-	case authenticator.JWT != nil:
-		verified = jwtClaimPrincipal([]string{authenticator.Name, jwtIssuerClaimName}, exactStringValueMatcher(authenticator.JWT.Issuer))
+	case authenticatorJWT(authenticator) != nil:
+		verified = jwtClaimPrincipal([]string{authenticator.Name, jwtIssuerClaimName}, exactStringValueMatcher(authenticatorJWT(authenticator).Issuer))
 	case authenticator.APIKey != nil:
 		verified = apiKeyIdentityPrincipal()
 	default:

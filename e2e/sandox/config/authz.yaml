@@ -1,0 +1,79 @@
+# Both Envoys publish verified claims under the sandbox-sso metadata key.
+role_mappings:
+  - type: jwt
+    name: sandbox-sso
+    issuer: https://auth.127.0.0.1.nip.io:9444/oidc
+    subjects:
+      - kind: principal
+        namespace: user
+        claim: sub
+
+tenants:
+  - name: tenant-a
+    grants:
+      - subject:
+          kind: principal
+          source: sandbox-sso
+          namespace: user
+          id: 'alice'
+        role: 'metrics:read'
+      - subject:
+          kind: principal
+          source: sandbox-sso
+          namespace: user
+          id: 'alice'
+        role: 'logs:read'
+      - subject:
+          kind: principal
+          source: sandbox-sso
+          namespace: user
+          id: 'alice'
+        role: 'alerts:read'
+      - subject:
+          kind: principal
+          source: sandbox-sso
+          namespace: user
+          id: 'alice'
+        role: 'alerts:write'
+      - subject:
+          kind: principal
+          source: sandbox-sso
+          namespace: user
+          id: 'reader'
+        role: 'alerts:read'
+  - name: tenant-b
+    grants:
+      - subject:
+          kind: principal
+          source: sandbox-sso
+          namespace: user
+          id: 'bob'
+        role: 'metrics:read'
+      - subject:
+          kind: principal
+          source: sandbox-sso
+          namespace: user
+          id: 'bob'
+        role: 'logs:read'
+      - subject:
+          kind: principal
+          source: sandbox-sso
+          namespace: user
+          id: 'bob'
+        role: 'alerts:read'
+      - subject:
+          kind: principal
+          source: sandbox-sso
+          namespace: user
+          id: 'bob'
+        role: 'alerts:write'
+
+data_sources:
+  jwt:
+    namespace: envoy.filters.http.jwt_authn
+    key: sandbox-sso
+  attributes:
+    namespace: auth_gateway.ext_authz
+    key: attributes
+    tenant: tenant_id
+    role: role

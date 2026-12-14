@@ -22,7 +22,7 @@ import (
 const (
 	extProcModeSend              = "send"
 	extProcFilterPrefix          = "auth_gateway.ext_proc."
-	extProcInputMetadataName     = "auth_gateway.ext_proc.attributes"
+	extProcInputMetadataName     = "auth_gateway.ext_proc"
 	extProcAttributeBridgeName   = "auth_gateway.ext_proc.attribute_bridge"
 	extProcAttributeBridgeScript = `function envoy_on_request(handle)
   local context = handle:filterContext()
@@ -32,11 +32,15 @@ const (
   end
   local state = handle:streamInfo():filterState()
   local metadata = handle:streamInfo():dynamicMetadata()
+  local values = {}
   for _, name in ipairs(attributes) do
     local value = state:get("auth_gateway.attributes." .. name)
     if value ~= nil and value ~= "" then
-      metadata:set("auth_gateway.ext_proc.attributes", name, value)
+      values[name] = value
     end
+  end
+  if next(values) ~= nil then
+    metadata:set("auth_gateway.ext_proc", "attributes", values)
   end
 end
 `

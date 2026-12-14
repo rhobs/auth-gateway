@@ -1,7 +1,9 @@
-.PHONY: check-tools kind-tool setup setup-internal cmctl e2e-compile test
+.PHONY: check-tools kind-tool setup cmctl e2e-compile test
 
 CLUSTER_NAME ?= auth-gateway-e2e
 KIND_NODE_IMAGE ?= kindest/node:v1.34.0@sha256:7416a61b42b1662ca6ca89f02028ac133a309a2a30ba309614e8ec94d976dc5a
+ENVOY_IMAGE ?= envoyproxy/envoy:v1.39.1
+OTEL_COLLECTOR_IMAGE ?= otel/opentelemetry-collector-contrib:0.135.0
 HTTPBIN_IMAGE ?= ghcr.io/mccutchen/go-httpbin:2.25.0
 CERT_MANAGER_VERSION ?= v1.18.2
 CERT_MANAGER_CONTROLLER_IMAGE ?= quay.io/jetstack/cert-manager-controller:$(CERT_MANAGER_VERSION)
@@ -13,18 +15,12 @@ KIND_TOOL := go -C tools tool kind
 CERT_MANAGER_MANIFEST_ARG = $(if $(filter http://% https://%,$(CERT_MANAGER_MANIFEST)),$(CERT_MANAGER_MANIFEST),$(abspath $(CERT_MANAGER_MANIFEST)))
 GINKGO_ARGS ?=
 GINKGO_PROCS ?= 2
+E2E_STATE_DIR ?= .state
 E2E_RUN_ID ?= r$(shell od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
 E2E_RUN_ID := $(E2E_RUN_ID)
 
-REPOSITORY_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))..)
-E2E_TEST_BIN := .state/bin/$(E2E_RUN_ID)/auth-gateway.test
-IMAGE_DEFAULTS := $(shell go -C "$(REPOSITORY_ROOT)" run ./playground/cmd/generate -print-image-defaults)
-ENVOY_IMAGE ?= $(word 1,$(IMAGE_DEFAULTS))
-OTEL_COLLECTOR_IMAGE ?= $(word 2,$(IMAGE_DEFAULTS))
-
-ifneq ($(words $(IMAGE_DEFAULTS)),2)
-$(error failed to generate default container image references)
-endif
+E2E_STATE_ROOT := $(abspath $(E2E_STATE_DIR))
+E2E_TEST_BIN := $(E2E_STATE_ROOT)/bin/$(E2E_RUN_ID)/auth-gateway.test
 
 check-tools:
 	@set -eu; \
@@ -36,13 +32,10 @@ check-tools:
 kind-tool:
 	$(KIND_TOOL) version >/dev/null
 
-setup:
-	$(MAKE) --no-print-directory setup-internal 'IMAGE_DEFAULTS=$(IMAGE_DEFAULTS)' 'ENVOY_IMAGE=$(ENVOY_IMAGE)' 'OTEL_COLLECTOR_IMAGE=$(OTEL_COLLECTOR_IMAGE)'
-
-setup-internal: check-tools kind-tool
+setup: check-tools kind-tool
 	@set -eu; \
-	mkdir -p .state; \
-	lock='.state/cluster-$(CLUSTER_NAME).lock'; \
+	mkdir -p '$(E2E_STATE_ROOT)'; \
+	lock='$(E2E_STATE_ROOT)/cluster-$(CLUSTER_NAME).lock'; \
 	until mkdir "$$lock" 2>/dev/null; do sleep 1; done; \
 	trap 'rmdir "$$lock"' EXIT; \
 	clusters=$$($(KIND_TOOL) get clusters); \
@@ -59,7 +52,7 @@ setup-internal: check-tools kind-tool
 	docker pull '$(CERT_MANAGER_CAINJECTOR_IMAGE)'
 	docker pull '$(CERT_MANAGER_WEBHOOK_IMAGE)'
 	@set -eu; \
-	lock='.state/cluster-$(CLUSTER_NAME).lock'; \
+	lock='$(E2E_STATE_ROOT)/cluster-$(CLUSTER_NAME).lock'; \
 	until mkdir "$$lock" 2>/dev/null; do sleep 1; done; \
 	trap 'rmdir "$$lock"' EXIT; \
 	$(KIND_TOOL) load docker-image --name '$(CLUSTER_NAME)' '$(ENVOY_IMAGE)' '$(HTTPBIN_IMAGE)' '$(OTEL_COLLECTOR_IMAGE)' '$(CERT_MANAGER_CONTROLLER_IMAGE)' '$(CERT_MANAGER_CAINJECTOR_IMAGE)' '$(CERT_MANAGER_WEBHOOK_IMAGE)'
@@ -70,17 +63,18 @@ cmctl:
 test: cmctl setup
 	go -C .. test -tags=e2e ./e2e/internal/framework
 	@mkdir -p "$(dir $(E2E_TEST_BIN))"
-	go -C .. test -tags=e2e -c -o "e2e/$(E2E_TEST_BIN)" ./e2e
+	go -C .. test -tags=e2e -c -o "$(E2E_TEST_BIN)" ./e2e
 	@set -eu; \
 	trap 'rm -rf "$(dir $(E2E_TEST_BIN))"' EXIT; \
 	env \
+		AUTH_GATEWAY_E2E_ROOT='$(abspath ..)' \
 		AUTH_GATEWAY_E2E_CONTEXT='kind-$(CLUSTER_NAME)' \
 		AUTH_GATEWAY_E2E_RUN_ID='$(E2E_RUN_ID)' \
 		AUTH_GATEWAY_E2E_CMCTL='$(abspath $(CMCTL_BIN))' \
 		AUTH_GATEWAY_E2E_CERT_MANAGER_MANIFEST='$(CERT_MANAGER_MANIFEST_ARG)' \
 		go -C .. tool ginkgo --procs='$(GINKGO_PROCS)' --timeout=30m --no-color \
-		$(GINKGO_ARGS) 'e2e/$(E2E_TEST_BIN)'
+		$(GINKGO_ARGS) '$(E2E_TEST_BIN)'
 
 e2e-compile:
 	@mkdir -p "$(dir $(E2E_TEST_BIN))"
-	go -C .. test -tags=e2e -c -o "e2e/$(E2E_TEST_BIN)" ./e2e
+	go -C .. test -tags=e2e -c -o "$(E2E_TEST_BIN)" ./e2e

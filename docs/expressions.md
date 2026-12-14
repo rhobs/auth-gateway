@@ -127,8 +127,8 @@ overlap rules and request outcomes.
 
 ## Authenticators and attribute sources
 
-Each `authenticators[]` entry selects exactly one of `jwt`, `api_key`, or
-`mtls`. Access entry `authentication` selects `jwt.providers` or
+Each `authenticators[]` entry selects exactly one of `jwt`, `oidc`, `api_key`, or
+`mtls`. Access entry `authentication` selects `jwt.providers`, `oidc.authenticator`, or
 `api_key.authenticator`. Server mTLS selects
 `tls_config.mtls.authenticator`; its access entries omit `authentication`.
 
@@ -136,7 +136,7 @@ Declare attributes under `authenticators[].attributes[]`:
 
 | Key under `from` | Available on | Operand                                                              |
 |---------------|--------------------|-------------------------------------------------------------------------------|
-| `claim`       | JWT.               | Nonempty list of literal claim keys, such as `[organization, id]` or `[sub]`. |
+| `claim`       | JWT and OIDC ID tokens. | Nonempty list of literal claim keys, such as `[organization, id]` or `[sub]`. |
 | `credential`  | API keys.          | Attribute name from the API-key credential's `attributes` map.                |
 | `certificate` | mTLS.              | Exactly `uri_san` or `dns_san`.                                               |
 | `header`      | Any authenticator. | Original request header name.                                                 |
@@ -183,7 +183,7 @@ Missing or incorrectly typed values do not match. In particular, `in` does not
 match a list-valued source, and `nonempty` does not match an empty
 string, list, number, boolean, or null.
 
-JWT and API-key grants require at least one condition. An mTLS grant can omit
+JWT, OIDC, and API-key grants require at least one condition. An mTLS grant can omit
 `match.attributes` or use `[]` to allow any certificate trusted by that server's CA.
 See [authorization](auth/README.md#authorization) for access outcomes and the
 [JWT guide](auth/jwt.md) for condition examples.
@@ -260,7 +260,7 @@ See [forwarding](auth/README.md#forwarding),
 | Top-level `version`                           | Integer `1`.                                                                                        |
 | `apis[].upstream.http_protocol`               | `http1` or `http2`; defaults to `http1`. The `http2` options block requires `http_protocol: http2`. |
 | `ext_proc_services[].upstream.http_protocol` | `http2`; plaintext or verified TLS. |
-| `ext_authz_services[].upstream.http_protocol` | `http2`, with `tls_config` required.                                                                |
+| `ext_authz_services[].upstream.http_protocol` | `http2`; `tls_config` is optional. |
 | `authenticators[].jwt.jwks.dns_lookup_family` | `AUTO`, `V4_ONLY`, `V6_ONLY`, `V4_PREFERRED`, or `ALL`; defaults to `V4_ONLY`.                      |
 | `trusted_ca`                                  | Exactly one of `filename` or `config_map`. `config_map` requires Kubernetes output.                 |
 | `servers[].tls_config`                        | Omit for HTTP; set for HTTPS. Its `mtls` block requires client certificates.                        |

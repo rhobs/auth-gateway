@@ -496,6 +496,7 @@ func newGatewayDeployment(c resolvedConfig, configFiles map[string][]byte, confi
 	}
 	addCollectorContainer(&deployment, c.Config, metricsName, collectorResources)
 	addAPIKeySecretVolume(&deployment, c)
+	addOIDCSecretVolumes(&deployment, c)
 	addServerTLSVolumes(&deployment, c.Config)
 	addTrustedCAVolumes(&deployment, c)
 	return deployment, nil

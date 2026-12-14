@@ -134,36 +134,44 @@ func apiClusterName(apiName string) string { return "api-" + apiName }
 func jwksClusters(c resolvedConfig) ([]*cluster.Cluster, error) {
 	var clusters []*cluster.Cluster
 	for _, authenticator := range c.Authenticators {
-		if authenticator.JWT == nil || !c.authenticatorUsed(authenticator.Name) {
+		provider := authenticatorJWT(authenticator)
+		if provider == nil || !c.authenticatorUsed(authenticator.Name) {
 			continue
 		}
-		parsed, err := url.Parse(authenticator.JWT.JWKS.URI)
+		item, err := remoteTLSCluster(jwksClusterName(authenticator.Name), provider.JWKS)
 		if err != nil {
-			return nil, fmt.Errorf("authenticators.%s.jwt.jwks.uri: %w", authenticator.Name, err)
+			return nil, err
 		}
-		port := uint32(443)
-		if parsed.Port() != "" {
-			value, err := strconv.ParseUint(parsed.Port(), 10, 32)
-			if err != nil {
-				return nil, fmt.Errorf("authenticators.%s.jwt.jwks.uri port: %w", authenticator.Name, err)
-			}
-			port = uint32(value)
-		}
-		name := jwksClusterName(authenticator.Name)
-		tlsSocket, err := verifiedTLS(strings.ToLower(parsed.Hostname()), authenticator.JWT.JWKS.TrustedCA, nil)
-		if err != nil {
-			return nil, fmt.Errorf("authenticators.%s JWKS TLS: %w", authenticator.Name, err)
-		}
-		clusters = append(clusters, &cluster.Cluster{
-			Name: name, ConnectTimeout: protobufDuration(authenticator.JWT.JWKS.ConnectTimeout),
-			CircuitBreakers:      circuitBreakers(authenticator.JWT.JWKS.CircuitBreakers),
-			DnsLookupFamily:      jwksDNSLookupFamilyToEnvoy(authenticator.JWT.JWKS.DNSLookupFamily),
-			ClusterDiscoveryType: &cluster.Cluster_Type{Type: cluster.Cluster_STRICT_DNS},
-			LoadAssignment:       &endpoint.ClusterLoadAssignment{ClusterName: name, Endpoints: []*endpoint.LocalityLbEndpoints{{LbEndpoints: []*endpoint.LbEndpoint{{HostIdentifier: &endpoint.LbEndpoint_Endpoint{Endpoint: &endpoint.Endpoint{Address: socket(parsed.Hostname(), port)}}}}}}},
-			TransportSocket:      tlsSocket,
-		})
+		clusters = append(clusters, item)
 	}
 	return clusters, nil
+}
+
+func remoteTLSCluster(name string, settings gatewayapi.JWKSConfig) (*cluster.Cluster, error) {
+	parsed, err := url.Parse(settings.URI)
+	if err != nil {
+		return nil, fmt.Errorf("cluster %s URI: %w", name, err)
+	}
+	port := uint32(443)
+	if parsed.Port() != "" {
+		value, err := strconv.ParseUint(parsed.Port(), 10, 32)
+		if err != nil {
+			return nil, fmt.Errorf("cluster %s port: %w", name, err)
+		}
+		port = uint32(value)
+	}
+	tlsSocket, err := verifiedTLS(strings.ToLower(parsed.Hostname()), settings.TrustedCA, nil)
+	if err != nil {
+		return nil, fmt.Errorf("cluster %s TLS: %w", name, err)
+	}
+	return &cluster.Cluster{
+		Name: name, ConnectTimeout: protobufDuration(settings.ConnectTimeout),
+		CircuitBreakers:      circuitBreakers(withDefaultsCircuitBreakerConfig(settings.CircuitBreakers)),
+		DnsLookupFamily:      jwksDNSLookupFamilyToEnvoy(settings.DNSLookupFamily),
+		ClusterDiscoveryType: &cluster.Cluster_Type{Type: cluster.Cluster_STRICT_DNS},
+		LoadAssignment:       &endpoint.ClusterLoadAssignment{ClusterName: name, Endpoints: []*endpoint.LocalityLbEndpoints{{LbEndpoints: []*endpoint.LbEndpoint{{HostIdentifier: &endpoint.LbEndpoint_Endpoint{Endpoint: &endpoint.Endpoint{Address: socket(parsed.Hostname(), port)}}}}}}},
+		TransportSocket:      tlsSocket,
+	}, nil
 }
 
 func jwksDNSLookupFamilyToEnvoy(value string) cluster.Cluster_DnsLookupFamily {

@@ -37,7 +37,7 @@ func (server) Check(ctx context.Context, request *authv3.CheckRequest) (*authv3.
 	}
 	requested := header(headers, "x-tenant")
 	metadata := attributes.GetMetadataContext().GetFilterMetadata()
-	declared := metadata["auth_gateway.ext_authz.attributes"].GetFields()
+	declared := metadata["auth_gateway.ext_authz"].GetFields()["attributes"].GetStructValue().GetFields()
 	if declared["requested_tenant"].GetStringValue() != requested {
 		return deny(envoytype.StatusCode_Forbidden), nil
 	}

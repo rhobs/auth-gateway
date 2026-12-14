@@ -9,7 +9,6 @@ import (
 	cluster "github.com/envoyproxy/go-control-plane/envoy/config/cluster/v3"
 	mutationrules "github.com/envoyproxy/go-control-plane/envoy/config/common/mutation_rules/v3"
 	core "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
-	endpoint "github.com/envoyproxy/go-control-plane/envoy/config/endpoint/v3"
 	extauthz "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/ext_authz/v3"
 	headermutation "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/header_mutation/v3"
 	lua "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/lua/v3"
@@ -25,7 +24,7 @@ import (
 const (
 	extAuthzFilterPrefix          = "auth_gateway.ext_authz."
 	extAuthzMetadataName          = "auth_gateway.ext_authz.access"
-	extAuthzInputMetadataName     = "auth_gateway.ext_authz.attributes"
+	extAuthzInputMetadataName     = "auth_gateway.ext_authz"
 	extAuthzAttributeBridgeName   = "auth_gateway.ext_authz.attribute_bridge"
 	extAuthzCredentialCleanupName = "auth_gateway.ext_authz.credentials"
 	extAuthzAttributeBridgeScript = `function envoy_on_request(handle)
@@ -36,11 +35,15 @@ const (
   end
   local state = handle:streamInfo():filterState()
   local metadata = handle:streamInfo():dynamicMetadata()
+  local values = {}
   for _, name in ipairs(attributes) do
     local value = state:get("auth_gateway.attributes." .. name)
     if value ~= nil and value ~= "" then
-      metadata:set("auth_gateway.ext_authz.attributes", name, value)
+      values[name] = value
     end
+  end
+  if next(values) ~= nil then
+    metadata:set("auth_gateway.ext_authz", "attributes", values)
   end
 end
 `
@@ -76,9 +79,6 @@ func validateExtAuthzServices(c gatewayapi.Config) (map[string]gatewayapi.Extern
 		}
 		if service.Upstream.HTTPProtocol != http2Protocol {
 			return nil, fmt.Errorf("%s.upstream.http_protocol must be http2", field)
-		}
-		if service.Upstream.TLSConfig == nil {
-			return nil, fmt.Errorf("%s.upstream.tls_config is required", field)
 		}
 		if !validHost(service.Upstream.Address) || service.Upstream.Port == 0 || service.Upstream.Port > 65535 {
 			return nil, fmt.Errorf("%s.upstream must have a valid address and port", field)
@@ -202,29 +202,14 @@ func extAuthzProvidesAttribute(access resolvedAccess, service gatewayapi.Externa
 }
 
 func extAuthzCluster(service gatewayapi.ExternalAuthorizationService) (*cluster.Cluster, error) {
-	upstream := service.Upstream
-	options, err := upstreamHTTPProtocolOptions(upstream)
+	clusters, err := apiClusters([]gatewayapi.API{{Name: service.Name, Upstream: service.Upstream, CircuitBreakers: withDefaultsCircuitBreakerConfig(nil)}})
 	if err != nil {
 		return nil, err
 	}
-	identity := upstream.TLSConfig.ServerName
-	if identity == "" {
-		identity = upstream.Address
-	}
-	tlsSocket, err := verifiedTLS(identity, upstream.TLSConfig.TrustedCA, []string{"h2"})
-	if err != nil {
-		return nil, err
-	}
-	name := extAuthzClusterName(service.Name)
-	return &cluster.Cluster{
-		Name: name, ConnectTimeout: protobufDuration(upstream.ConnectTimeout),
-		ClusterDiscoveryType:          &cluster.Cluster_Type{Type: cluster.Cluster_STRICT_DNS},
-		PerConnectionBufferLimitBytes: optionalUint32(upstream.PerConnectionBufferLimitBytes),
-		TypedExtensionProtocolOptions: map[string]*anypb.Any{upstreamHTTPProtocolOptionsTypeURL: options},
-		CircuitBreakers:               circuitBreakers(withDefaultsCircuitBreakerConfig(nil)),
-		LoadAssignment:                &endpoint.ClusterLoadAssignment{ClusterName: name, Endpoints: []*endpoint.LocalityLbEndpoints{{LbEndpoints: []*endpoint.LbEndpoint{{HostIdentifier: &endpoint.LbEndpoint_Endpoint{Endpoint: &endpoint.Endpoint{Address: socket(upstream.Address, upstream.Port)}}}}}}},
-		TransportSocket:               tlsSocket,
-	}, nil
+	result := clusters[0]
+	result.Name = extAuthzClusterName(service.Name)
+	result.LoadAssignment.ClusterName = result.Name
+	return result, nil
 }
 
 func extAuthzHTTPFilter(service gatewayapi.ExternalAuthorizationService) (*hcm.HttpFilter, error) {

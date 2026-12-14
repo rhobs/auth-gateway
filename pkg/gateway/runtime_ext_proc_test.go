@@ -226,10 +226,10 @@ func TestEnvoyExternalProcessing(t *testing.T) {
 					t.Fatal("processor did not see managed header")
 				}
 			}
-			values := seen[0].GetMetadataContext().GetFilterMetadata()[extProcInputMetadataName].AsMap()
-			want := map[string]any{"subject": "client-a", "role": "metrics:read (100%)"}
+			values := seen[0].GetMetadataContext().GetFilterMetadata()["auth_gateway.ext_proc"].AsMap()
+			want := map[string]any{"attributes": map[string]any{"subject": "client-a", "role": "metrics:read (100%)"}}
 			if test.path == "/public" {
-				want = map[string]any{"audience": "public"}
+				want = map[string]any{"attributes": map[string]any{"audience": "public"}}
 			}
 			assertConfigDiff(t, "processor attributes", want, values)
 			if test.action != "" && len(seen[0].GetAttributes()) == 0 {

@@ -1,0 +1,299 @@
+# Browser UIs. Each hostname supplies a fixed tenant to authorization.
+version: 1
+
+listener:
+  port: 9443
+
+observability:
+  metrics:
+    enabled: true
+    scrape_interval: 5s
+    scrape_timeout: 2s
+  tracing:
+    enabled: true
+    endpoint: otel-collector:4317
+    service_name: auth-gateway-ui
+    sampling_percentage: 100
+    insecure: true
+
+ext_proc_services:
+  - name: tenant-scope
+    upstream:
+      address: ext-proc
+      port: 9000
+      http_protocol: http2
+    message_timeout: 2s
+    mutable_request_headers:
+      - ':path'
+      - content-length
+      - content-type
+
+authenticators:
+  - name: sandbox-sso
+    oidc:
+      issuer: https://auth.127.0.0.1.nip.io:9444/oidc
+      authorization_endpoint: https://auth.127.0.0.1.nip.io:9444/oidc/authorize
+      token_endpoint:
+        uri: https://auth.127.0.0.1.nip.io:9444/oidc/token
+        trusted_ca:
+          filename: /etc/sandbox/ca.crt
+      jwks:
+        uri: https://auth.127.0.0.1.nip.io:9444/oidc/jwks
+        trusted_ca:
+          filename: /etc/sandbox/ca.crt
+      client_id: sandbox
+      credentials:
+        client_secret_file: /etc/sandbox/client-secret
+        hmac_secret_file: /etc/sandbox/cookie-key
+      scopes:
+        - openid
+        - profile
+    attributes:
+      - name: namespace
+        from:
+          claim:
+            - namespace
+
+ext_authz_services:
+  - name: policy
+    upstream:
+      address: authz
+      port: 9000
+      http_protocol: http2
+    timeout: 2s
+    request_headers:
+      - x-request-id
+
+apis:
+  - name: tenant-a-prometheus-ui
+    attributes:
+      - name: tenant_id
+        from:
+          fixed: 'tenant-a'
+      - name: role
+        from:
+          fixed: 'metrics:read'
+    upstream:
+      address: prometheus
+      port: 9090
+    routes:
+      - methods:
+          - GET
+          - HEAD
+        path:
+          expression: prefix
+          value: /
+      - methods:
+          - POST
+        path:
+          expression: regex
+          value: '^/api/v1/query(_range)?$'
+  - name: tenant-a-alertmanager-read
+    attributes:
+      - name: tenant_id
+        from:
+          fixed: 'tenant-a'
+      - name: role
+        from:
+          fixed: 'alerts:read'
+    upstream:
+      address: alertmanager
+      port: 9093
+    routes:
+      - methods:
+          - GET
+          - HEAD
+        path:
+          expression: prefix
+          value: /
+  - name: tenant-a-alertmanager-write
+    attributes:
+      - name: tenant_id
+        from:
+          fixed: 'tenant-a'
+      - name: role
+        from:
+          fixed: 'alerts:write'
+    upstream:
+      address: alertmanager
+      port: 9093
+    routes:
+      - methods:
+          - POST
+        path:
+          expression: regex
+          value: '^/api/v2/(alerts|silences)$'
+      - methods:
+          - DELETE
+        path:
+          expression: prefix
+          value: /api/v2/silence/
+  - name: tenant-b-prometheus-ui
+    attributes:
+      - name: tenant_id
+        from:
+          fixed: 'tenant-b'
+      - name: role
+        from:
+          fixed: 'metrics:read'
+    upstream:
+      address: prometheus
+      port: 9090
+    routes:
+      - methods:
+          - GET
+          - HEAD
+        path:
+          expression: prefix
+          value: /
+      - methods:
+          - POST
+        path:
+          expression: regex
+          value: '^/api/v1/query(_range)?$'
+  - name: tenant-b-alertmanager-read
+    attributes:
+      - name: tenant_id
+        from:
+          fixed: 'tenant-b'
+      - name: role
+        from:
+          fixed: 'alerts:read'
+    upstream:
+      address: alertmanager
+      port: 9093
+    routes:
+      - methods:
+          - GET
+          - HEAD
+        path:
+          expression: prefix
+          value: /
+  - name: tenant-b-alertmanager-write
+    attributes:
+      - name: tenant_id
+        from:
+          fixed: 'tenant-b'
+      - name: role
+        from:
+          fixed: 'alerts:write'
+    upstream:
+      address: alertmanager
+      port: 9093
+    routes:
+      - methods:
+          - POST
+        path:
+          expression: regex
+          value: '^/api/v2/(alerts|silences)$'
+      - methods:
+          - DELETE
+        path:
+          expression: prefix
+          value: /api/v2/silence/
+
+servers:
+  - hostname: tenant-a.alertmanager.127.0.0.1.nip.io
+    tls_config:
+      certificate: /etc/sandbox/tls.crt
+      private_key: /etc/sandbox/tls.key
+    apis:
+      - name: tenant-a-alertmanager-read
+        access:
+          - name: browser
+            authentication:
+              oidc:
+                authenticator: sandbox-sso
+                redirect_uri: https://tenant-a.alertmanager.127.0.0.1.nip.io:9443/oauth2/callback
+            authorization:
+              ext_authz:
+                service: policy
+            processing:
+              ext_proc:
+                service: tenant-scope
+                request_body_mode: buffered
+      - name: tenant-a-alertmanager-write
+        access:
+          - name: browser
+            authentication:
+              oidc:
+                authenticator: sandbox-sso
+                redirect_uri: https://tenant-a.alertmanager.127.0.0.1.nip.io:9443/oauth2/callback
+            authorization:
+              ext_authz:
+                service: policy
+            processing:
+              ext_proc:
+                service: tenant-scope
+                request_body_mode: buffered
+  - hostname: tenant-a.prometheus.127.0.0.1.nip.io
+    tls_config:
+      certificate: /etc/sandbox/tls.crt
+      private_key: /etc/sandbox/tls.key
+    apis:
+      - name: tenant-a-prometheus-ui
+        access:
+          - name: browser
+            authentication:
+              oidc:
+                authenticator: sandbox-sso
+                redirect_uri: https://tenant-a.prometheus.127.0.0.1.nip.io:9443/oauth2/callback
+            authorization:
+              ext_authz:
+                service: policy
+            processing:
+              ext_proc:
+                service: tenant-scope
+                request_body_mode: buffered
+  - hostname: tenant-b.alertmanager.127.0.0.1.nip.io
+    tls_config:
+      certificate: /etc/sandbox/tls.crt
+      private_key: /etc/sandbox/tls.key
+    apis:
+      - name: tenant-b-alertmanager-read
+        access:
+          - name: browser
+            authentication:
+              oidc:
+                authenticator: sandbox-sso
+                redirect_uri: https://tenant-b.alertmanager.127.0.0.1.nip.io:9443/oauth2/callback
+            authorization:
+              ext_authz:
+                service: policy
+            processing:
+              ext_proc:
+                service: tenant-scope
+                request_body_mode: buffered
+      - name: tenant-b-alertmanager-write
+        access:
+          - name: browser
+            authentication:
+              oidc:
+                authenticator: sandbox-sso
+                redirect_uri: https://tenant-b.alertmanager.127.0.0.1.nip.io:9443/oauth2/callback
+            authorization:
+              ext_authz:
+                service: policy
+            processing:
+              ext_proc:
+                service: tenant-scope
+                request_body_mode: buffered
+  - hostname: tenant-b.prometheus.127.0.0.1.nip.io
+    tls_config:
+      certificate: /etc/sandbox/tls.crt
+      private_key: /etc/sandbox/tls.key
+    apis:
+      - name: tenant-b-prometheus-ui
+        access:
+          - name: browser
+            authentication:
+              oidc:
+                authenticator: sandbox-sso
+                redirect_uri: https://tenant-b.prometheus.127.0.0.1.nip.io:9443/oauth2/callback
+            authorization:
+              ext_authz:
+                service: policy
+            processing:
+              ext_proc:
+                service: tenant-scope
+                request_body_mode: buffered

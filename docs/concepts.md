@@ -83,12 +83,14 @@ not grant access; a protected entry or mTLS server must select it.
 
 - [JWT](auth/jwt.md) validates tokens from a configured issuer. An access entry
   can trust one or more JWT providers.
+- [OIDC browser login](auth/oidc.md) redirects browsers to a provider and
+  authorizes requests using verified ID-token claims.
 - [API keys](auth/api-key.md) validates the configured credential header against
   a set of keys and their attributes.
 - [Client-certificate mTLS](auth/mtls.md) validates client certificates against
   a configured CA bundle when connecting to a dedicated HTTPS server.
 
-JWT and API-key authentication are selected on access entries. mTLS
+JWT, OIDC, and API-key authentication are selected on access entries. mTLS
 authentication is selected on the server. See
 [authentication](auth/README.md#authentication) for how those selections work.
 
@@ -182,8 +184,8 @@ For controlled errors during SLO tests, see [fault injection](fault-injection.md
 ## Deployment
 
 The library generates Envoy files and, when `kubernetes` is configured,
-Kubernetes resources. Referenced TLS Secrets, API-key Secrets, and CA ConfigMaps
-must be supplied separately. Static configuration changes require an explicit
+Kubernetes resources. Referenced TLS Secrets, OIDC credential Secrets, API-key
+Secrets, and CA ConfigMaps must be supplied separately. Static configuration changes require an explicit
 Deployment rollout.
 
 See [Kubernetes output](configuration-reference.md#kubernetes-output) for

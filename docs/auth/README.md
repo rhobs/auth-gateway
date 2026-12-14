@@ -3,6 +3,7 @@
 The gateway supports:
 
 - [JWT](jwt.md)
+- [OIDC browser login](oidc.md)
 - [API keys](api-key.md)
 - [Client-certificate mTLS](mtls.md)
 - [External authorization](ext-authz.md)
@@ -40,13 +41,16 @@ repeated selected credential headers, and comma-separated selectors return
 A protected entry with local authentication selects exactly one method:
 
 - `authentication.jwt.providers` names one or more trusted JWT authenticators.
+- `authentication.oidc.authenticator` selects browser login and verified ID-token claims.
 - `authentication.api_key.authenticator` names the API-key authenticator.
 
 Only the selected method authenticates that request. A valid key cannot
 replace a missing or invalid JWT on a JWT entry. Another credential never
-contributes missing attributes. Multiple JWT providers can serve the same
-read API while keeping their verified claims separate. A gateway can define
-multiple JWT and mTLS authenticators and one API-key authenticator.
+contributes missing attributes. OIDC entries redirect browsers to their provider
+and keep an encrypted cookie session; their grants use verified ID-token claims.
+Multiple JWT providers can serve the same read API while keeping their verified
+claims separate. A gateway can define
+multiple JWT, OIDC, and mTLS authenticators and one API-key authenticator.
 
 When an API-key authenticator is configured, any request carrying both its
 credential header and `Authorization` returns `403` before authentication and
@@ -95,7 +99,7 @@ Route processing replaces caller-supplied managed headers with declared source
 values after authorization. Forward the authorized request tenant with
 `from: {attribute: requested_tenant}`, or declare a separate verified source when
 an upstream needs another value. Required values must exist before a request
-can reach the backend. Bearer tokens, configured API keys, and internal identity
+can reach the backend. Gateway session cookies, bearer tokens, configured API keys, and internal identity
 headers are removed before forwarding. Header attributes declared by an
 external authorization service can also supply managed headers.
 

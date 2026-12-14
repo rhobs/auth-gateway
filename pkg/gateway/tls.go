@@ -75,7 +75,7 @@ func validateTLSMounts(c gatewayapi.Config) error {
 			return fmt.Errorf("%s.secret is required when generating Kubernetes resources", name)
 		}
 		directory := path.Dir(mount.config.Certificate)
-		for _, reserved := range []string{configDirectory, collectorConfigDirectory, caDirectory} {
+		for _, reserved := range []string{configDirectory, collectorConfigDirectory, caDirectory, oidcSecretDirectory} {
 			if directoriesOverlap(directory, reserved) {
 				return fmt.Errorf("%s certificate directory %q overlaps configuration directory %q", name, directory, reserved)
 			}

@@ -1,0 +1,190 @@
+name: auth-gateway-sandbox
+
+services:
+
+  gateway-api:
+    image: envoyproxy/envoy:v1.39.1
+    command:
+      - -c
+      - /etc/auth-gateway/envoy.yaml
+      - --concurrency
+      - '2'
+      - --log-level
+      - warn
+    ports:
+      - '127.0.0.1:9445:9445'
+    volumes:
+      - ./generated/envoy-api:/etc/auth-gateway:ro
+      - ./generated:/etc/sandbox:ro
+    networks:
+      default:
+        aliases:
+          - api.127.0.0.1.nip.io
+          - otel-collector
+
+  gateway-ui:
+    image: envoyproxy/envoy:v1.39.1
+    command:
+      - -c
+      - /etc/auth-gateway/envoy.yaml
+      - --concurrency
+      - '2'
+      - --log-level
+      - warn
+    ports:
+      - '127.0.0.1:9443:9443'
+    volumes:
+      - ./generated/envoy-ui:/etc/auth-gateway:ro
+      - ./generated:/etc/sandbox:ro
+
+  otel-collector-api:
+    image: otel/opentelemetry-collector-contrib:0.135.0
+    network_mode: service:gateway-api
+    command:
+      - --config=/etc/otelcol/config.yaml
+    volumes:
+      - ./config/otel-collector.api.yaml:/etc/otelcol/config.yaml:ro
+      - ./generated:/etc/sandbox:ro
+
+  otel-collector-ui:
+    image: otel/opentelemetry-collector-contrib:0.135.0
+    network_mode: service:gateway-ui
+    command:
+      - --config=/etc/otelcol/config.yaml
+    volumes:
+      - ./config/otel-collector.ui.yaml:/etc/otelcol/config.yaml:ro
+
+  jaeger:
+    image: jaegertracing/jaeger:2.22.0
+    command:
+      - --config=/etc/jaeger/sandbox.yaml
+    ports:
+      - '127.0.0.1:16687:16686'
+    volumes:
+      - ./config/jaeger.yaml:/etc/jaeger/sandbox.yaml:ro
+
+  oauth2:
+    image: ghcr.io/navikt/mock-oauth2-server:6.0.6
+    ports:
+      - '127.0.0.1:9444:9444'
+    environment:
+      SERVER_PORT: '9444'
+      JSON_CONFIG_PATH: /etc/sandbox/oauth2.json
+      LOG_LEVEL: 'off'
+    volumes:
+      - ./generated:/etc/sandbox:ro
+      - ./config/login.html:/etc/sandbox-config/login.html:ro
+    networks:
+      default:
+        aliases:
+          - auth.127.0.0.1.nip.io
+
+  authz:
+    build:
+      context: ./generated/bin
+      dockerfile: ../../docker/service.Dockerfile
+      args:
+        SERVICE: rhobs-ext-authz
+    image: auth-gateway-sandbox-authz:local
+    command:
+      - -api-config=/etc/sandbox/authz.yaml
+      - -service-name=rhobs-ext-authz
+      - -otlp-endpoint=otel-collector:4317
+      - -otlp-insecure
+      - -trace-sample-ratio=1
+    volumes:
+      - './generated:/etc/sandbox:ro'
+
+  ext-proc:
+    build:
+      context: ./generated/bin
+      dockerfile: ../../docker/service.Dockerfile
+      args:
+        SERVICE: obs-ext-proc
+    image: auth-gateway-sandbox-ext-proc:local
+    command:
+      - -api-config=/etc/sandbox/ext-proc.yaml
+      - -otlp-endpoint=http://otel-collector:4317
+    volumes:
+      - './generated:/etc/sandbox:ro'
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.0
+    command:
+      - --config.file=/etc/alertmanager/sandbox.yaml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address=
+    volumes:
+      - ./config/alertmanager.yaml:/etc/alertmanager/sandbox.yaml:ro
+      - alerts:/alertmanager
+
+  prometheus:
+    image: prom/prometheus:v3.15.1
+    command:
+      - --config.file=/etc/prometheus/sandbox.yaml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=2h
+      - --web.enable-remote-write-receiver
+    volumes:
+      - ./config/prometheus.yaml:/etc/prometheus/sandbox.yaml:ro
+      - metrics:/prometheus
+
+  prometheus-source:
+    image: prom/prometheus:v3.15.1
+    command:
+      - --config.file=/etc/sandbox/prometheus-source.yaml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=1h
+    volumes:
+      - ./generated:/etc/sandbox:ro
+      - source-metrics:/prometheus
+
+  loki:
+    image: grafana/loki:3.7.10
+    command:
+      - -config.file=/etc/loki/sandbox.yaml
+    environment:
+      OTEL_SERVICE_NAME: loki
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_SAMPLER: always_on
+    volumes:
+      - ./config/loki.yaml:/etc/loki/sandbox.yaml:ro
+      - logs:/loki
+
+  logs-a:
+    image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:latest@sha256:6933a7c414c747bdde283921376ad7a82123497cac1a65dc30397ced71979e24
+    command:
+      - logs
+      - --otlp-endpoint=otel-collector:4320
+      - --otlp-insecure
+      - --duration=24h
+      - --rate=2
+      - --batch-size=10
+      - --service=sandbox-logs
+      - '--otlp-attributes=tenant="tenant-a"'
+      - '--otlp-attributes=namespace="demo"'
+
+  logs-b:
+    image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:latest@sha256:6933a7c414c747bdde283921376ad7a82123497cac1a65dc30397ced71979e24
+    command:
+      - logs
+      - --otlp-endpoint=otel-collector:4321
+      - --otlp-insecure
+      - --duration=24h
+      - --rate=2
+      - --batch-size=10
+      - --service=sandbox-logs
+      - '--otlp-attributes=tenant="tenant-b"'
+      - '--otlp-attributes=namespace="demo"'
+
+volumes:
+
+  alerts:
+
+  metrics:
+
+  source-metrics:
+
+  logs:

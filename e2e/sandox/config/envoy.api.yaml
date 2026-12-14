@@ -1,0 +1,310 @@
+# JWT readers and API-key writers. X-Tenant selects the requested tenant.
+version: 1
+
+listener:
+  port: 9445
+
+observability:
+  metrics:
+    enabled: true
+    scrape_interval: 5s
+    scrape_timeout: 2s
+  tracing:
+    enabled: true
+    endpoint: jaeger:4317
+    service_name: auth-gateway-api
+    sampling_percentage: 100
+    insecure: true
+
+ext_proc_services:
+  - name: tenant-scope
+    upstream:
+      address: ext-proc
+      port: 9000
+      http_protocol: http2
+    message_timeout: 2s
+    mutable_request_headers:
+      - ':path'
+      - content-length
+      - content-type
+
+authenticators:
+  - name: sandbox-sso
+    jwt:
+      issuer: https://auth.127.0.0.1.nip.io:9444/oidc
+      audiences:
+        - sandbox
+      jwks:
+        uri: https://auth.127.0.0.1.nip.io:9444/oidc/jwks
+        trusted_ca:
+          filename: /etc/sandbox/ca.crt
+    attributes:
+      - name: namespace
+        from:
+          claim:
+            - namespace
+  - name: sandbox-writer
+    api_key:
+      header: X-API-Key
+    attributes:
+      - name: tenant_id
+        from:
+          credential: tenant_id
+      - name: requested_tenant
+        from:
+          header: X-Tenant
+      - name: namespace
+        from:
+          credential: namespace
+      - name: writer_role
+        from:
+          credential: role
+
+ext_authz_services:
+  - name: policy
+    upstream:
+      address: authz
+      port: 9000
+      http_protocol: http2
+    timeout: 2s
+    request_headers:
+      - x-tenant
+    attributes:
+      - name: tenant_id
+        from:
+          header: X-Tenant
+
+apis:
+  - name: metrics-read
+    attributes:
+      - name: role
+        from:
+          fixed: 'metrics:read'
+    upstream:
+      address: prometheus
+      port: 9090
+    routes:
+      - methods:
+          - GET
+          - POST
+        path:
+          expression: regex
+          value: '^/prometheus/api/v1/query(_range)?$'
+        rewrite:
+          regex:
+            pattern: '^/prometheus/'
+            substitution: /
+  - name: metrics-write
+    attributes:
+      - name: role
+        from:
+          fixed: 'metrics:write'
+    upstream:
+      address: prometheus
+      port: 9090
+    routes:
+      - methods:
+          - POST
+        path:
+          expression: equals
+          value: /prometheus/api/v1/write
+        rewrite:
+          path: /api/v1/write
+  - name: logs-read
+    attributes:
+      - name: role
+        from:
+          fixed: 'logs:read'
+    upstream:
+      address: loki
+      port: 3100
+    routes:
+      - methods:
+          - GET
+          - POST
+        path:
+          expression: regex
+          value: '^/loki/api/v1/query(_range)?$'
+  - name: logs-write
+    attributes:
+      - name: role
+        from:
+          fixed: 'logs:write'
+    upstream:
+      address: loki
+      port: 3100
+    routes:
+      - methods:
+          - POST
+        path:
+          expression: equals
+          value: /loki/api/v1/push
+      - methods:
+          - POST
+        path:
+          expression: equals
+          value: /loki/otlp/v1/logs
+        rewrite:
+          path: /otlp/v1/logs
+  - name: alerts-read
+    attributes:
+      - name: role
+        from:
+          fixed: 'alerts:read'
+    upstream:
+      address: alertmanager
+      port: 9093
+    routes:
+      - methods:
+          - GET
+          - HEAD
+        path:
+          expression: prefix
+          value: /alertmanager/api/v2/
+        rewrite:
+          prefix: /api/v2/
+  - name: alerts-write
+    attributes:
+      - name: role
+        from:
+          fixed: 'alerts:write'
+    upstream:
+      address: alertmanager
+      port: 9093
+    routes:
+      - methods:
+          - POST
+          - DELETE
+        path:
+          expression: prefix
+          value: /alertmanager/api/v2/
+        rewrite:
+          prefix: /api/v2/
+
+servers:
+  - hostname: api.127.0.0.1.nip.io
+    tls_config:
+      certificate: /etc/sandbox/tls.crt
+      private_key: /etc/sandbox/tls.key
+    apis:
+      - name: metrics-read
+        access:
+          - name: bearer
+            authentication:
+              jwt:
+                providers:
+                  - sandbox-sso
+            authorization:
+              ext_authz:
+                service: policy
+            processing:
+              ext_proc:
+                service: tenant-scope
+                request_body_mode: buffered
+      - name: logs-read
+        access:
+          - name: bearer
+            authentication:
+              jwt:
+                providers:
+                  - sandbox-sso
+            authorization:
+              ext_authz:
+                service: policy
+            processing:
+              ext_proc:
+                service: tenant-scope
+                request_body_mode: buffered
+      - name: alerts-read
+        access:
+          - name: bearer
+            authentication:
+              jwt:
+                providers:
+                  - sandbox-sso
+            authorization:
+              ext_authz:
+                service: policy
+            processing:
+              ext_proc:
+                service: tenant-scope
+                request_body_mode: buffered
+      - name: alerts-write
+        access:
+          - name: writer
+            match:
+              headers:
+                - name: X-Tenant
+                  expression: in
+                  value:
+                    - tenant-a
+                    - tenant-b
+            authentication:
+              api_key:
+                authenticator: sandbox-writer
+            authorization:
+              grants:
+                - authenticator: sandbox-writer
+                  match:
+                    attributes:
+                      - name: tenant_id
+                        expression: equals
+                        value_from:
+                          attribute: requested_tenant
+                      - name: writer_role
+                        expression: equals
+                        value: 'alerts:write'
+            processing:
+              ext_proc:
+                service: tenant-scope
+                request_body_mode: buffered
+      - name: metrics-write
+        access:
+          - name: writer
+            match:
+              headers:
+                - name: X-Tenant
+                  expression: in
+                  value:
+                    - tenant-a
+                    - tenant-b
+            authentication:
+              api_key:
+                authenticator: sandbox-writer
+            authorization:
+              grants:
+                - authenticator: sandbox-writer
+                  match:
+                    attributes:
+                      - name: tenant_id
+                        expression: equals
+                        value_from:
+                          attribute: requested_tenant
+                      - name: writer_role
+                        expression: equals
+                        value: 'metrics:write'
+      - name: logs-write
+        access:
+          - name: writer
+            match:
+              headers:
+                - name: X-Tenant
+                  expression: in
+                  value:
+                    - tenant-a
+                    - tenant-b
+            authentication:
+              api_key:
+                authenticator: sandbox-writer
+            authorization:
+              grants:
+                - authenticator: sandbox-writer
+                  match:
+                    attributes:
+                      - name: tenant_id
+                        expression: equals
+                        value_from:
+                          attribute: requested_tenant
+                      - name: writer_role
+                        expression: equals
+                        value: 'logs:write'
