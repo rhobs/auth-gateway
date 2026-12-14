@@ -54,6 +54,7 @@ var _ = Describe("OIDC browser login", Label("gateway", "oidc", "authentication"
 	newBrowser := func() *oidcBrowser {
 		jar, err := cookiejar.New(nil)
 		Expect(err).NotTo(HaveOccurred())
+		gatewayTarget, providerTarget := gatewayAddress, providerAddress
 		transport := &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12},
 			DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 				host, _, err := net.SplitHostPort(address)
@@ -62,9 +63,9 @@ var _ = Describe("OIDC browser login", Label("gateway", "oidc", "authentication"
 				}
 				switch host {
 				case oidcUIHost, oidcPublicHost:
-					address = gatewayAddress
+					address = gatewayTarget
 				case issuerHost:
-					address = providerAddress
+					address = providerTarget
 				default:
 					return nil, fmt.Errorf("unexpected browser host %q", host)
 				}
@@ -125,6 +126,11 @@ var _ = Describe("OIDC browser login", Label("gateway", "oidc", "authentication"
 			return nil
 		})).To(Succeed())
 	}, NodeTimeout(12*time.Minute))
+
+	BeforeEach(func(ctx SpecContext) {
+		// A TLS reset must not close the forward used by later specs.
+		gatewayAddress = env.ForwardWithCleanup(ctx, oidcNamespace, "service/auth-gateway", 443)
+	})
 
 	It("redirects anonymous browsers and restores the original path and query after PKCE login", func(ctx SpecContext) {
 		browser := newBrowser()
