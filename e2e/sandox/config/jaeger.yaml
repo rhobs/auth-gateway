@@ -1,0 +1,55 @@
+extensions:
+  jaeger_storage:
+    backends:
+      sandbox:
+        memory:
+          max_traces: 10000
+
+  jaeger_query:
+    storage:
+      traces: sandbox
+    http:
+      endpoint: 0.0.0.0:16686
+    grpc:
+      endpoint: 0.0.0.0:16685
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+    timeout: 1s
+
+exporters:
+  jaeger_storage_exporter:
+    trace_storage: sandbox
+
+service:
+  extensions:
+    - jaeger_storage
+    - jaeger_query
+
+  telemetry:
+    resource:
+      service.name: jaeger
+    traces:
+      processors:
+        - batch:
+            exporter:
+              otlp:
+                protocol: http/protobuf
+                endpoint: http://otel-collector:4318
+
+  pipelines:
+    traces:
+      receivers:
+        - otlp
+      processors:
+        - batch
+      exporters:
+        - jaeger_storage_exporter

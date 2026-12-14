@@ -3,7 +3,7 @@ version: "2"
 run:
   timeout: 5m
   tests: true
-  build-tags: [e2e, envoyruntime]
+  build-tags: [e2e, envoyruntime, conformance]
   modules-download-mode: readonly
 
 linters:

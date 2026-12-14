@@ -15,7 +15,7 @@ or Kubernetes resources. It does not run Envoy or a controller.
 - [Gateway behavior](#gateway-behavior)
 - [Requirements](#requirements)
 - [Generate configuration](#generate-configuration)
-- [Local playground](#local-playground)
+- [Local sandbox](#local-sandbox)
 - [Development and contributions](#development-and-contributions)
 - [License](#license)
 
@@ -127,11 +127,31 @@ separate API-key ECDS file. mTLS deployments must provide the configured client
 CA bundle. See the [API-key guide](docs/auth/api-key.md) for the credential
 format and the [mTLS guide](docs/auth/mtls.md) for client certificate setup.
 
-## Local playground
+## Local sandbox
 
-The Docker Compose demo exercises public, JWT, API-key, and tenant-selected access
-with mock OAuth, httpbin, metrics, and traces. Start with
-[playground/README.md](playground/README.md).
+For tenant UIs with OIDC, JWT reads, and API-key writes running together,
+use the [observability sandbox](e2e/sandox/README.md). It uses the local
+authorization and request-processing projects with Prometheus, Alertmanager,
+Loki, mock OAuth, an OpenTelemetry Collector, and Jaeger.
+
+```sh
+make sandbox-up
+make sandbox-check
+make sandbox-test
+make sandbox-status
+make sandbox-logs
+make sandbox-down
+```
+
+`sandbox-up` starts the stack and runs the conformance suite. Use
+`sandbox-check` to rerun against an existing stack, or `sandbox-test` to build,
+start, and test it. The suite uses the real authz and processing services with
+official Prometheus and Alertmanager clients.
+
+Use `make sandbox-prepare` to generate configuration, `make sandbox-build` to
+build the local service images, and `make sandbox-reset` to stop the stack and
+remove its data volumes. See the sandbox guide for local checkout requirements,
+UI URLs, and demo credentials.
 
 ## Development and contributions
 

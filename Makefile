@@ -1,4 +1,5 @@
 .PHONY: test lint e2e update-golden test-runtime tools
+.PHONY: sandbox-up sandbox-down sandbox-check sandbox-test sandbox-compile sandbox-status sandbox-logs sandbox-reset sandbox-prepare sandbox-build
 .DEFAULT_GOAL := test
 
 test:
@@ -9,6 +10,7 @@ lint:
 	if [ -n "$$unformatted" ]; then printf '%s\n' "$$unformatted"; exit 1; fi
 	sh scripts/check-markdown-links.sh
 	go tool -modfile=tools/go.mod golangci-lint run
+	$(MAKE) -C e2e/sandox lint
 
 tools:
 	go tool ginkgo version
@@ -23,3 +25,6 @@ update-golden:
 
 e2e:
 	$(MAKE) -C e2e test
+
+sandbox-up sandbox-down sandbox-check sandbox-test sandbox-compile sandbox-status sandbox-logs sandbox-reset sandbox-prepare sandbox-build:
+	$(MAKE) -C e2e/sandox $(@:sandbox-%=%)

@@ -1,0 +1,52 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 127.0.0.1:4317
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: gateway-ui
+          scrape_interval: 5s
+          metrics_path: /stats/prometheus
+          static_configs:
+            - targets:
+                - 127.0.0.1:9901
+
+processors:
+  batch:
+    timeout: 1s
+
+exporters:
+  otlp:
+    endpoint: otel-collector:4317
+    tls:
+      insecure: true
+  prometheus:
+    endpoint: 0.0.0.0:9464
+
+service:
+  telemetry:
+    resource:
+      service.name: otel-collector-ui
+    traces:
+      processors:
+        - batch:
+            exporter:
+              otlp:
+                protocol: http/protobuf
+                endpoint: http://jaeger:4318
+
+  pipelines:
+    traces:
+      receivers:
+        - otlp
+      processors:
+        - batch
+      exporters:
+        - otlp
+    metrics:
+      receivers:
+        - prometheus
+      exporters:
+        - prometheus

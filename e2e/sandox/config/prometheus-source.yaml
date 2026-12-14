@@ -1,0 +1,62 @@
+global:
+  scrape_interval: 5s
+
+tracing:
+  client_type: grpc
+  endpoint: otel-collector:4319
+  sampling_fraction: 1
+  insecure: true
+
+scrape_configs:
+  - job_name: tenant-a
+    static_configs:
+      - targets:
+          - localhost:9090
+        labels:
+          tenant: 'tenant-a'
+          namespace: demo
+  - job_name: tenant-b
+    static_configs:
+      - targets:
+          - localhost:9090
+        labels:
+          tenant: 'tenant-b'
+          namespace: demo
+
+remote_write:
+  - name: tenant-a
+    url: https://api.127.0.0.1.nip.io:9445/prometheus/api/v1/write
+    headers:
+      X-Tenant: 'tenant-a'
+    tls_config:
+      ca_file: /etc/sandbox/ca.crt
+    http_headers:
+      X-API-Key:
+        files:
+          - /etc/sandbox/writers/tenant-a-metrics.key
+    write_relabel_configs:
+      - source_labels:
+          - tenant
+        regex: 'tenant-a'
+        action: keep
+    queue_config:
+      max_samples_per_send: 500
+      batch_send_deadline: 2s
+  - name: tenant-b
+    url: https://api.127.0.0.1.nip.io:9445/prometheus/api/v1/write
+    headers:
+      X-Tenant: 'tenant-b'
+    tls_config:
+      ca_file: /etc/sandbox/ca.crt
+    http_headers:
+      X-API-Key:
+        files:
+          - /etc/sandbox/writers/tenant-b-metrics.key
+    write_relabel_configs:
+      - source_labels:
+          - tenant
+        regex: 'tenant-b'
+        action: keep
+    queue_config:
+      max_samples_per_send: 500
+      batch_send_deadline: 2s

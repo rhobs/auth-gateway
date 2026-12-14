@@ -1,0 +1,11 @@
+route:
+  receiver: discard
+
+receivers:
+  - name: discard
+
+tracing:
+  client_type: grpc
+  endpoint: otel-collector:4317
+  sampling_fraction: 1
+  insecure: true

@@ -1,0 +1,27 @@
+{
+  "interactiveLogin": true,
+  "loginPagePath": "/etc/sandbox-config/login.html",
+  "httpServer": {
+    "type": "NettyWrapper",
+    "ssl": {
+      "keystoreFile": "/etc/sandbox/tls.p12",
+      "keystoreType": "PKCS12",
+      "keystorePassword": "sandbox",
+      "keyPassword": "sandbox"
+    }
+  },
+  "tokenCallbacks": [{
+    "issuerId": "oidc",
+    "tokenExpiry": 3600,
+    "requestMappings": [
+
+      {"requestParam": "subject", "match": "alice", "claims": {"sub": "alice", "aud": ["sandbox"], "namespace": "demo"}},
+
+      {"requestParam": "subject", "match": "bob", "claims": {"sub": "bob", "aud": ["sandbox"], "namespace": "demo"}},
+
+      {"requestParam": "subject", "match": "reader", "claims": {"sub": "reader", "aud": ["sandbox"], "namespace": "demo"}},
+
+      {"requestParam": "subject", "match": "*", "claims": {"aud": ["sandbox"], "namespace": "demo"}}
+    ]
+  }]
+}
