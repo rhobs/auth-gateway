@@ -100,6 +100,8 @@ Per-route OAuth2 configuration handles authorization-code exchange, PKCE,
 CSRF state, encrypted session cookies, refresh, and local logout. Callback
 and logout routes run the same OAuth2 configuration and never reach an API
 upstream. Other routes have no OAuth2 configuration.
+Control routes set overall trace sampling to zero, including unsupported
+methods, so callback query strings are not exported in spans.
 
 OAuth2 forwards the decrypted ID token into a reserved internal header after
 session validation. JWT verifies it against the provider JWKS, issuer, expiry, nonempty subject,

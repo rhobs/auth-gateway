@@ -127,6 +127,11 @@ func TestOIDCGeneratedBrowserFlow(t *testing.T) {
 	if routes[0].Match.GetPath() != "/oauth2/callback" || routes[2].Match.GetPath() != "/oauth2/logout" {
 		t.Fatal("callback and logout routes must precede the UI prefix")
 	}
+	for _, r := range routes[:4] {
+		if r.Tracing == nil || r.Tracing.OverallSampling == nil || r.Tracing.OverallSampling.Numerator != 0 {
+			t.Fatal("callback and logout routes must disable tracing, including unsupported methods")
+		}
+	}
 	for _, index := range []int{0, 2, 4} {
 		r := routes[index]
 		var native oauth.OAuth2PerRoute

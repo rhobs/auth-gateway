@@ -291,11 +291,13 @@ func oidcRoutes(server resolvedServer) ([]*route.Route, error) {
 			routes = append(routes, &route.Route{Name: flow.id + "-" + endpoint.name,
 				Match:                &route.RouteMatch{PathSpecifier: &route.RouteMatch_Path{Path: endpoint.path}, Headers: []*route.HeaderMatcher{methodsHeader([]string{"GET"})}},
 				Action:               &route.Route_DirectResponse{DirectResponse: &route.DirectResponseAction{Status: 403}},
+				Tracing:              &route.Tracing{OverallSampling: &envoytype.FractionalPercent{}},
 				TypedPerFilterConfig: map[string]*anypb.Any{oidcFilterName: config},
 			})
 			routes = append(routes, &route.Route{Name: flow.id + "-" + endpoint.name + "-method-denied",
 				Match:                &route.RouteMatch{PathSpecifier: &route.RouteMatch_Path{Path: endpoint.path}},
 				Action:               &route.Route_DirectResponse{DirectResponse: &route.DirectResponseAction{Status: 405}},
+				Tracing:              &route.Tracing{OverallSampling: &envoytype.FractionalPercent{}},
 				TypedPerFilterConfig: map[string]*anypb.Any{authorizationFilterName: disabled},
 			})
 		}

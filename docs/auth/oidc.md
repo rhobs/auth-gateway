@@ -144,6 +144,8 @@ Browsers normally supply these headers. Scripts using browser session cookies
 must supply a matching `Origin`, including for read-only POST query endpoints.
 Bearer-JWT and API-key routes do not require these headers. Callback and logout
 paths remain GET-only and use the OAuth flow's state and session checks.
+Callback and logout requests are excluded from tracing so their query strings
+do not enter exported spans.
 
 If TLS terminates at an external proxy, preserve the public request host and
 port when forwarding to Envoy so its CSRF check sees the browser's destination.

@@ -315,6 +315,8 @@ data:
                                                 exact: GET
                                         path: /oauth2/callback
                                       name: server-0-oidc-0-callback
+                                      tracing:
+                                        overall_sampling: {}
                                       typed_per_filter_config:
                                         envoy.filters.http.oauth2:
                                             '@type': type.googleapis.com/envoy.extensions.filters.http.oauth2.v3.OAuth2PerRoute
@@ -384,6 +386,8 @@ data:
                                       match:
                                         path: /oauth2/callback
                                       name: server-0-oidc-0-callback-method-denied
+                                      tracing:
+                                        overall_sampling: {}
                                       typed_per_filter_config:
                                         envoy.filters.http.rbac:
                                             '@type': type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBACPerRoute
@@ -396,6 +400,8 @@ data:
                                                 exact: GET
                                         path: /oauth2/logout
                                       name: server-0-oidc-0-logout
+                                      tracing:
+                                        overall_sampling: {}
                                       typed_per_filter_config:
                                         envoy.filters.http.oauth2:
                                             '@type': type.googleapis.com/envoy.extensions.filters.http.oauth2.v3.OAuth2PerRoute
@@ -465,6 +471,8 @@ data:
                                       match:
                                         path: /oauth2/logout
                                       name: server-0-oidc-0-logout-method-denied
+                                      tracing:
+                                        overall_sampling: {}
                                       typed_per_filter_config:
                                         envoy.filters.http.rbac:
                                             '@type': type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBACPerRoute
