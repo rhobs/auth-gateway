@@ -56,6 +56,24 @@ JWT-only iteration, run
 `make -C e2e test GINKGO_ARGS='--label-filter=jwt'`; a filtered run does not
 replace the full suite before handoff.
 
+To keep local Docker configuration, the generated Kind kubeconfig, build files,
+locks, and test binaries under `/tmp`, run:
+
+```sh
+e2e_run_dir=$(mktemp -d /tmp/auth-gateway-e2e.XXXXXX)
+mkdir "$e2e_run_dir/docker" "$e2e_run_dir/tmp"
+DOCKER_CONFIG="$e2e_run_dir/docker" \
+DOCKER_HOST=unix:///var/run/docker.sock \
+KUBECONFIG="$e2e_run_dir/kubeconfig" \
+TMPDIR="$e2e_run_dir/tmp" \
+make e2e E2E_STATE_DIR="$e2e_run_dir/state"
+```
+
+`E2E_STATE_DIR` defaults to `e2e/.state` when invoked from the repository root.
+The Make target supplies the repository root to the compiled suite so fixtures
+can be found when the binary runs from a temporary directory. Override
+`CLUSTER_NAME` to use a different Kind cluster.
+
 ## Test ownership
 
 | Location | Contract |

@@ -15,10 +15,12 @@ KIND_TOOL := go -C tools tool kind
 CERT_MANAGER_MANIFEST_ARG = $(if $(filter http://% https://%,$(CERT_MANAGER_MANIFEST)),$(CERT_MANAGER_MANIFEST),$(abspath $(CERT_MANAGER_MANIFEST)))
 GINKGO_ARGS ?=
 GINKGO_PROCS ?= 2
+E2E_STATE_DIR ?= .state
 E2E_RUN_ID ?= r$(shell od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
 E2E_RUN_ID := $(E2E_RUN_ID)
 
-E2E_TEST_BIN := .state/bin/$(E2E_RUN_ID)/auth-gateway.test
+E2E_STATE_ROOT := $(abspath $(E2E_STATE_DIR))
+E2E_TEST_BIN := $(E2E_STATE_ROOT)/bin/$(E2E_RUN_ID)/auth-gateway.test
 
 check-tools:
 	@set -eu; \
@@ -32,8 +34,8 @@ kind-tool:
 
 setup: check-tools kind-tool
 	@set -eu; \
-	mkdir -p .state; \
-	lock='.state/cluster-$(CLUSTER_NAME).lock'; \
+	mkdir -p '$(E2E_STATE_ROOT)'; \
+	lock='$(E2E_STATE_ROOT)/cluster-$(CLUSTER_NAME).lock'; \
 	until mkdir "$$lock" 2>/dev/null; do sleep 1; done; \
 	trap 'rmdir "$$lock"' EXIT; \
 	clusters=$$($(KIND_TOOL) get clusters); \
@@ -50,7 +52,7 @@ setup: check-tools kind-tool
 	docker pull '$(CERT_MANAGER_CAINJECTOR_IMAGE)'
 	docker pull '$(CERT_MANAGER_WEBHOOK_IMAGE)'
 	@set -eu; \
-	lock='.state/cluster-$(CLUSTER_NAME).lock'; \
+	lock='$(E2E_STATE_ROOT)/cluster-$(CLUSTER_NAME).lock'; \
 	until mkdir "$$lock" 2>/dev/null; do sleep 1; done; \
 	trap 'rmdir "$$lock"' EXIT; \
 	$(KIND_TOOL) load docker-image --name '$(CLUSTER_NAME)' '$(ENVOY_IMAGE)' '$(HTTPBIN_IMAGE)' '$(OTEL_COLLECTOR_IMAGE)' '$(CERT_MANAGER_CONTROLLER_IMAGE)' '$(CERT_MANAGER_CAINJECTOR_IMAGE)' '$(CERT_MANAGER_WEBHOOK_IMAGE)'
@@ -61,17 +63,18 @@ cmctl:
 test: cmctl setup
 	go -C .. test -tags=e2e ./e2e/internal/framework
 	@mkdir -p "$(dir $(E2E_TEST_BIN))"
-	go -C .. test -tags=e2e -c -o "e2e/$(E2E_TEST_BIN)" ./e2e
+	go -C .. test -tags=e2e -c -o "$(E2E_TEST_BIN)" ./e2e
 	@set -eu; \
 	trap 'rm -rf "$(dir $(E2E_TEST_BIN))"' EXIT; \
 	env \
+		AUTH_GATEWAY_E2E_ROOT='$(abspath ..)' \
 		AUTH_GATEWAY_E2E_CONTEXT='kind-$(CLUSTER_NAME)' \
 		AUTH_GATEWAY_E2E_RUN_ID='$(E2E_RUN_ID)' \
 		AUTH_GATEWAY_E2E_CMCTL='$(abspath $(CMCTL_BIN))' \
 		AUTH_GATEWAY_E2E_CERT_MANAGER_MANIFEST='$(CERT_MANAGER_MANIFEST_ARG)' \
 		go -C .. tool ginkgo --procs='$(GINKGO_PROCS)' --timeout=30m --no-color \
-		$(GINKGO_ARGS) 'e2e/$(E2E_TEST_BIN)'
+		$(GINKGO_ARGS) '$(E2E_TEST_BIN)'
 
 e2e-compile:
 	@mkdir -p "$(dir $(E2E_TEST_BIN))"
-	go -C .. test -tags=e2e -c -o "e2e/$(E2E_TEST_BIN)" ./e2e
+	go -C .. test -tags=e2e -c -o "$(E2E_TEST_BIN)" ./e2e
