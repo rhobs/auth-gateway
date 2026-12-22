@@ -1,5 +1,6 @@
-# Apply tenant and namespace labels from the gateway's working attributes.
 data_sources:
+  jwt:
+    namespace: envoy.filters.http.jwt_authn
   attributes:
     namespace: auth_gateway.ext_proc
     key: attributes
@@ -9,16 +10,63 @@ alertmanager:
   upstream: http://alertmanager:9093
 
 tenants:
-  - name: tenant-a
+  - name: alertmanager-ui
     alertmanager:
-      path_prefixes:
-        - ''
-        - /alertmanager
-      labels:
-        - name: tenant
-          from_attribute: tenant_id
-        - name: namespace
-          from_attribute: namespace
+      path_prefixes: ['']
+      policies:
+        # No matching policy means passthrough. Start empty, then replace.
+        # Dual writers keep narrower user matchers AND the mandatory union.
+        - name: default-empty
+          match: >-
+            !has(jwt.realm_access) || !has(jwt.realm_access.roles) ||
+            (!("alertmanager-admin" in jwt.realm_access.roles) &&
+             !(attributes.role == "ui:write" &&
+               "alertmananger-tenant-a-write" in jwt.realm_access.roles &&
+               "alertmananger-tenant-b-write" in jwt.realm_access.roles))
+          mode: replace
+          matchers:
+            - {name: tenant_id, operator: '=', value: no-op}
+        - name: tenant-a
+          match: >-
+            !("alertmanager-admin" in jwt.realm_access.roles) &&
+            (attributes.role == "ui:read" || !("alertmananger-tenant-b-write" in jwt.realm_access.roles)) &&
+            ("alertmananger-tenant-a-write" in jwt.realm_access.roles ||
+             (attributes.role == "ui:read" && "alertmananger-tenant-a-read" in jwt.realm_access.roles))
+          mode: replace
+          matchers:
+            - {name: tenant_id, operator: '=', value: tenant-a}
+        - name: tenant-b
+          match: >-
+            !("alertmanager-admin" in jwt.realm_access.roles) &&
+            (attributes.role == "ui:read" || !("alertmananger-tenant-a-write" in jwt.realm_access.roles)) &&
+            ("alertmananger-tenant-b-write" in jwt.realm_access.roles ||
+             (attributes.role == "ui:read" && "alertmananger-tenant-b-read" in jwt.realm_access.roles))
+          mode: replace
+          matchers:
+            - {name: tenant_id, operator: '=', value: tenant-b}
+        - name: both-tenants-read
+          match: >-
+            attributes.role == "ui:read" &&
+            !("alertmanager-admin" in jwt.realm_access.roles) &&
+            ("alertmananger-tenant-a-write" in jwt.realm_access.roles ||
+             "alertmananger-tenant-a-read" in jwt.realm_access.roles) &&
+            ("alertmananger-tenant-b-write" in jwt.realm_access.roles ||
+             "alertmananger-tenant-b-read" in jwt.realm_access.roles)
+          mode: replace
+          matchers:
+            - {name: tenant_id, operator: '=~', value: 'tenant-a|tenant-b'}
+        # Alertmanager compares stored silence matcher triples literally.
+        # Store the union too: equality AND union still silences only one
+        # tenant, but both scopes can find the silence via GET /silences.
+        - name: shared-silence-index
+          match: >-
+            attributes.role == "ui:write" &&
+            !("alertmanager-admin" in jwt.realm_access.roles)
+          mode: append
+          matchers:
+            - {name: tenant_id, operator: '=~', value: 'tenant-a|tenant-b'}
+
+  - name: tenant-a
     prometheus:
       path_prefixes:
         - ''
@@ -45,15 +93,6 @@ tenants:
               from_attribute: tenant_id
 
   - name: tenant-b
-    alertmanager:
-      path_prefixes:
-        - ''
-        - /alertmanager
-      labels:
-        - name: tenant
-          from_attribute: tenant_id
-        - name: namespace
-          from_attribute: namespace
     prometheus:
       path_prefixes:
         - ''

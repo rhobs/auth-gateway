@@ -64,7 +64,7 @@ services:
       - ./config/jaeger.yaml:/etc/jaeger/sandbox.yaml:ro
 
   oauth2:
-    image: ghcr.io/navikt/mock-oauth2-server:6.0.6
+    image: ${MOCK_OAUTH2_IMAGE:-ghcr.io/navikt/mock-oauth2-server:6.0.6}
     ports:
       - '127.0.0.1:9444:9444'
     environment:
@@ -84,11 +84,10 @@ services:
       context: ./generated/bin
       dockerfile: ../../docker/service.Dockerfile
       args:
-        SERVICE: rhobs-ext-authz
+        SERVICE: cel-authz
     image: auth-gateway-sandbox-authz:local
     command:
-      - -api-config=/etc/sandbox/authz.yaml
-      - -service-name=rhobs-ext-authz
+      - -config-file=/etc/sandbox/authz.yaml
       - -otlp-endpoint=otel-collector:4317
       - -otlp-insecure
       - -trace-sample-ratio=1
@@ -100,7 +99,7 @@ services:
       context: ./generated/bin
       dockerfile: ../../docker/service.Dockerfile
       args:
-        SERVICE: obs-ext-proc
+        SERVICE: obs-transform
     image: auth-gateway-sandbox-ext-proc:local
     command:
       - -api-config=/etc/sandbox/ext-proc.yaml
@@ -154,6 +153,8 @@ services:
       - logs:/loki
 
   logs-a:
+    depends_on: [otel-collector-api]
+    restart: 'on-failure:3'
     image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:latest@sha256:6933a7c414c747bdde283921376ad7a82123497cac1a65dc30397ced71979e24
     command:
       - logs
@@ -167,6 +168,8 @@ services:
       - '--otlp-attributes=namespace="demo"'
 
   logs-b:
+    depends_on: [otel-collector-api]
+    restart: 'on-failure:3'
     image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:latest@sha256:6933a7c414c747bdde283921376ad7a82123497cac1a65dc30397ced71979e24
     command:
       - logs

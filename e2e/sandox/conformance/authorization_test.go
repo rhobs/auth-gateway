@@ -13,16 +13,12 @@ var readEndpoints = []struct{ name, method, path string }{
 	{"metrics_form", "POST", "/prometheus/api/v1/query"},
 	{"logs", "GET", "/loki/api/v1/query_range?query=%7Bservice_name%3D%22sandbox-logs%22%7D"},
 	{"logs_form", "POST", "/loki/api/v1/query_range"},
-	{"alerts", "GET", "/alertmanager/api/v2/alerts"},
-	{"silences", "GET", "/alertmanager/api/v2/silences"},
 }
 
 var writeEndpoints = []struct{ name, resource, path string }{
 	{"metrics", "metrics", "/prometheus/api/v1/write"},
 	{"logs_push", "logs", "/loki/api/v1/push"},
 	{"logs_otlp", "logs", "/loki/otlp/v1/logs"},
-	{"alerts", "alerts", "/alertmanager/api/v2/alerts"},
-	{"silences", "alerts", "/alertmanager/api/v2/silences"},
 }
 
 func TestReadAuthentication(t *testing.T) {
@@ -103,18 +99,6 @@ func TestExternalAuthorization(t *testing.T) {
 			}
 		})
 	}
-	t.Run("reader_role", func(t *testing.T) {
-		for _, path := range []string{"/prometheus/api/v1/query?query=up", "/loki/api/v1/query_range?query=up", "/alertmanager/api/v2/alerts", "/alertmanager/api/v2/silences"} {
-			t.Run(strings.Split(path, "/")[1]+path, func(t *testing.T) {
-				res := testClient(t).call(t, request{method: "GET", target: apiOrigin + path, auth: credentials{token: suite.tokens["reader"], tenant: "tenant-a"}})
-				want := http.StatusForbidden
-				if strings.HasPrefix(path, "/alertmanager/") {
-					want = http.StatusOK
-				}
-				status(t, res, want)
-			})
-		}
-	})
 }
 
 func TestNativeWriterAuthorization(t *testing.T) {
@@ -165,6 +149,14 @@ func TestNativeWriterAuthorization(t *testing.T) {
 }
 
 func TestAPIEndpointExposure(t *testing.T) {
+	for _, path := range []string{"/alertmanager/api/v2/alerts", "/alertmanager/api/v2/alerts/groups", "/alertmanager/api/v2/silences", "/alertmanager/api/v2/silence/00000000-0000-0000-0000-000000000000"} {
+		t.Run(path, func(t *testing.T) {
+			c := testClient(t)
+			for _, method := range []string{"GET", "POST", "DELETE"} {
+				status(t, c.call(t, request{method: method, target: apiOrigin + path, auth: reader(tenants[0])}), http.StatusNotFound)
+			}
+		})
+	}
 	for _, path := range []string{"/prometheus/api/v1/admin/tsdb/delete_series", "/loki/api/v1/delete", "/loki/api/v1/rules", "/ready", "/metrics"} {
 		t.Run(path, func(t *testing.T) {
 			res := testClient(t).call(t, request{method: "POST", target: apiOrigin + path, auth: writer(tenants[0], "logs"), headers: jsonHeaders(), body: []byte(`{}`)})

@@ -14,13 +14,30 @@
     "issuerId": "oidc",
     "tokenExpiry": 3600,
     "requestMappings": [
-
-      {"requestParam": "subject", "match": "alice", "claims": {"sub": "alice", "aud": ["sandbox"], "namespace": "demo"}},
-
-      {"requestParam": "subject", "match": "bob", "claims": {"sub": "bob", "aud": ["sandbox"], "namespace": "demo"}},
-
-      {"requestParam": "subject", "match": "reader", "claims": {"sub": "reader", "aud": ["sandbox"], "namespace": "demo"}},
-
+      {"requestParam": "subject", "match": "alice", "claims": {
+        "sub": "alice", "aud": ["sandbox"], "namespace": "demo",
+        "realm_access": {"roles": ["alertmananger-tenant-a-read"]}
+      }},
+      {"requestParam": "subject", "match": "bob", "claims": {
+        "sub": "bob", "aud": ["sandbox"], "namespace": "demo",
+        "realm_access": {"roles": ["alertmananger-tenant-b-write"]}
+      }},
+      {"requestParam": "subject", "match": "carmen", "claims": {
+        "sub": "carmen", "aud": ["sandbox"], "namespace": "demo",
+        "realm_access": {"roles": ["alertmananger-tenant-a-read", "alertmananger-tenant-b-read", "alertmananger-tenant-a-write"]}
+      }},
+      {"requestParam": "subject", "match": "daniel", "claims": {
+        "sub": "daniel", "aud": ["sandbox"], "namespace": "demo",
+        "realm_access": {"roles": ["alertmanager-admin"]}
+      }},
+      {"requestParam": "subject", "match": "unrelated", "claims": {
+        "sub": "unrelated", "aud": ["sandbox"], "namespace": "demo",
+        "realm_access": {"roles": ["unrelated"]}
+      }},
+      {"requestParam": "subject", "match": "elena", "claims": {
+        "sub": "elena", "aud": ["sandbox"], "namespace": "demo",
+        "realm_access": {"roles": ["alertmananger-tenant-a-write", "alertmananger-tenant-b-write"]}
+      }},
       {"requestParam": "subject", "match": "*", "claims": {"aud": ["sandbox"], "namespace": "demo"}}
     ]
   }]

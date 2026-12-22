@@ -256,10 +256,13 @@ func setupSuite() error {
 	}
 	defer c.transport.CloseIdleConnections()
 	suite.started = time.Now()
+	if os.Getenv("SANDBOX_TENANCY") == "1" {
+		return poll(2*time.Minute, alertmanagerReady)
+	}
 	suite.tokens = make(map[string]string)
 	suite.keys = make(map[string]string)
 	for _, tenant := range tenants {
-		for _, resource := range []string{"metrics", "logs", "alerts"} {
+		for _, resource := range []string{"metrics", "logs"} {
 			name := tenant.name + "-" + resource
 			key, err := os.ReadFile(filepath.Join("..", "generated", "writers", name+".key"))
 			if err != nil {
@@ -269,7 +272,7 @@ func setupSuite() error {
 		}
 	}
 	return poll(2*time.Minute, func() error {
-		for _, user := range []string{"alice", "bob", "reader", "unassigned"} {
+		for _, user := range []string{"alice", "bob", "unassigned"} {
 			token, err := c.token(user, issuer)
 			if err != nil {
 				return err
@@ -280,7 +283,23 @@ func setupSuite() error {
 	})
 }
 
+func browserReady(origin, user string) error {
+	browser, err := newClient()
+	if err != nil {
+		return err
+	}
+	defer browser.transport.CloseIdleConnections()
+	return browser.tryLogin(origin, user)
+}
+
+func alertmanagerReady() error {
+	return browserReady(alertsOrigin, "alice")
+}
+
 func sandboxReady(c *client) error {
+	if err := alertmanagerReady(); err != nil {
+		return fmt.Errorf("shared Alertmanager readiness: %w", err)
+	}
 	for _, tenant := range tenants {
 		res, err := c.do(queryRequest("/prometheus/api/v1/query", "GET", "up", reader(tenant)))
 		if err != nil {
@@ -289,16 +308,8 @@ func sandboxReady(c *client) error {
 		if err := scopedQuery(res, tenant.name); err != nil {
 			return fmt.Errorf("%s metrics readiness: %w", tenant.name, err)
 		}
-		for _, service := range []string{"alertmanager", "prometheus"} {
-			browser, err := newClient()
-			if err != nil {
-				return err
-			}
-			err = browser.tryLogin(uiOrigin(tenant.name, service), tenant.user)
-			browser.transport.CloseIdleConnections()
-			if err != nil {
-				return fmt.Errorf("%s %s browser readiness: %w", tenant.name, service, err)
-			}
+		if err := browserReady(prometheusOrigin(tenant.name), tenant.user); err != nil {
+			return fmt.Errorf("%s prometheus browser readiness: %w", tenant.name, err)
 		}
 	}
 	return nil

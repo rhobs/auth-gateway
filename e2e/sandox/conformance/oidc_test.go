@@ -13,15 +13,18 @@ import (
 	amalert "github.com/prometheus/alertmanager/api/v2/client/alert"
 )
 
-func uiOrigin(tenant, service string) string {
-	return "https://" + tenant + "." + service + ".127.0.0.1.nip.io:9443"
+const alertsOrigin = "https://alertmanager.127.0.0.1.nip.io:9443"
+
+func prometheusOrigin(tenant string) string {
+	return "https://" + tenant + ".prometheus.127.0.0.1.nip.io:9443"
 }
 
-func uiLanding(service string) string {
-	if service == "prometheus" {
-		return "/query"
-	}
-	return "/"
+var browserUIs = []struct {
+	name, origin, user, landing, other, metricsTenant string
+}{
+	{"alertmanager", alertsOrigin, "alice", "/", prometheusOrigin("tenant-a"), ""},
+	{"prometheus-a", prometheusOrigin("tenant-a"), "alice", "/query", prometheusOrigin("tenant-b"), "tenant-a"},
+	{"prometheus-b", prometheusOrigin("tenant-b"), "bob", "/query", prometheusOrigin("tenant-a"), "tenant-b"},
 }
 
 func (c *client) login(t *testing.T, origin, user string) {
@@ -54,137 +57,115 @@ func (c *client) tryLogin(origin, user string) error {
 }
 
 func TestOIDCAuthorizationRedirect(t *testing.T) {
-	for _, tenant := range tenants {
-		for _, service := range []string{"alertmanager", "prometheus"} {
-			t.Run(tenant.name+"/"+service, func(t *testing.T) {
-				origin := uiOrigin(tenant.name, service)
-				c := testClient(t)
-				c.noRedirects()
-				res := c.call(t, request{method: "GET", target: origin + "/"})
-				status(t, res, 302)
-				location, err := url.Parse(res.headers.Get("Location"))
-				if err != nil || location.Scheme+"://"+location.Host+location.Path != issuer+"/authorize" {
-					t.Fatal("unexpected authorization destination")
-				}
-				query := location.Query()
-				if query.Get("client_id") != "sandbox" || query.Get("redirect_uri") != origin+"/oauth2/callback" || query.Get("response_type") != "code" {
-					t.Fatal("authorization parameters do not match the UI")
-				}
-				if query.Get("state") == "" || query.Get("code_challenge") == "" || query.Get("code_challenge_method") != "S256" {
-					t.Fatal("authorization request omitted state or PKCE")
-				}
-				if !strings.Contains(query.Get("scope"), "openid") {
-					t.Fatal("authorization request omitted the openid scope")
-				}
-			})
-		}
-	}
-}
-
-func TestOIDCSessions(t *testing.T) {
-	for _, tenant := range tenants {
-		for _, service := range []string{"alertmanager", "prometheus"} {
-			t.Run(tenant.name+"/"+service, func(t *testing.T) {
-				c := testClient(t)
-				origin := uiOrigin(tenant.name, service)
-				c.login(t, origin, tenant.user)
-				t.Run("session_reuse", func(t *testing.T) {
-					c.noRedirects()
-					res := c.call(t, request{method: "GET", target: origin + uiLanding(service)})
-					status(t, res, 200)
-				})
-				t.Run("cookie_scope", func(t *testing.T) {
-					found := false
-					host, _ := url.Parse(origin)
-					for _, cookie := range c.cookies {
-						if cookie.host != host.Hostname() || cookie.expired {
-							continue
-						}
-						found = true
-						if !strings.HasPrefix(cookie.name, "__Host-auth-gateway-") || !cookie.secure || !cookie.httpOnly || cookie.path != "/" || cookie.domain != "" || cookie.sameSite != http.SameSiteLaxMode {
-							t.Fatalf("gateway cookie metadata: name=%s secure=%t httpOnly=%t path=%q domain=%q sameSite=%d", cookie.name, cookie.secure, cookie.httpOnly, cookie.path, cookie.domain, cookie.sameSite)
-						}
-					}
-					if !found {
-						t.Fatal("login did not issue gateway cookies")
-					}
-				})
-				t.Run("backend_query", func(t *testing.T) {
-					if service == "prometheus" {
-						in := queryRequest("/prometheus/api/v1/query", "GET", "count by (tenant) (up)", credentials{})
-						in.target = origin + strings.TrimPrefix(in.target, apiOrigin+"/prometheus")
-						res := c.call(t, in)
-						if err := scopedQuery(res, tenant.name); err != nil {
-							t.Fatal(err)
-						}
-					} else {
-						api := c.alertmanagerAt(t, origin, credentials{})
-						_, err := api.Alert.GetAlerts(amalert.NewGetAlertsParamsWithContext(t.Context()))
-						apiOK(t, err)
-					}
-				})
-				t.Run("foreign_host_requires_login", func(t *testing.T) {
-					res := c.call(t, request{method: "GET", target: uiOrigin(tenant.other, service) + "/"})
-					status(t, res, 302)
-				})
-				t.Run("logout", func(t *testing.T) {
-					status(t, c.call(t, request{method: "GET", target: origin + "/oauth2/logout"}), 302)
-					res := c.call(t, request{method: "GET", target: origin + uiLanding(service)})
-					status(t, res, 302)
-					if !strings.HasPrefix(res.headers.Get("Location"), issuer+"/authorize?") {
-						t.Fatal("logout did not require a fresh authorization flow")
-					}
-				})
-			})
-		}
-	}
-}
-
-func TestOIDCTenantAuthorization(t *testing.T) {
-	for _, tenant := range tenants {
-		for _, service := range []string{"alertmanager", "prometheus"} {
-			t.Run(tenant.name+"/"+service, func(t *testing.T) {
-				c := testClient(t)
-				origin := uiOrigin(tenant.other, service)
-				page := c.call(t, request{method: "GET", target: origin + "/"})
-				status(t, page, 200)
-				form := url.Values{"username": {tenant.user}}
-				res := c.call(t, request{method: "POST", target: page.url.String(), headers: http.Header{"Content-Type": {"application/x-www-form-urlencoded"}}, body: []byte(form.Encode())})
-				status(t, res, 403)
-			})
-		}
-	}
-}
-
-func TestOIDCReadAndWriteRoles(t *testing.T) {
-	for _, user := range []string{"alice", "reader"} {
-		t.Run(user, func(t *testing.T) {
+	for _, ui := range browserUIs {
+		t.Run(ui.name, func(t *testing.T) {
+			origin := ui.origin
 			c := testClient(t)
-			origin := uiOrigin("tenant-a", "alertmanager")
-			c.login(t, origin, user)
-			api := c.alertmanagerAt(t, origin, credentials{})
-			_, err := api.Alert.GetAlerts(amalert.NewGetAlertsParamsWithContext(t.Context()))
-			apiOK(t, err)
-			name := unique(t)
-			_, err = api.Alert.PostAlerts(amalert.NewPostAlertsParamsWithContext(t.Context()).WithAlerts(alertBody(name, false)))
-			if user == "reader" {
-				apiStatus(t, err, 403)
-			} else {
-				apiOK(t, err)
-				defer func() {
-					_, _ = api.Alert.PostAlerts(amalert.NewPostAlertsParams().WithAlerts(alertBody(name, true)))
-				}()
+			c.noRedirects()
+			res := c.call(t, request{method: "GET", target: origin + "/"})
+			status(t, res, 302)
+			location, err := url.Parse(res.headers.Get("Location"))
+			if err != nil || location.Scheme+"://"+location.Host+location.Path != issuer+"/authorize" {
+				t.Fatal("unexpected authorization destination")
+			}
+			query := location.Query()
+			if query.Get("client_id") != "sandbox" || query.Get("redirect_uri") != origin+"/oauth2/callback" || query.Get("response_type") != "code" {
+				t.Fatal("authorization parameters do not match the UI")
+			}
+			if query.Get("state") == "" || query.Get("code_challenge") == "" || query.Get("code_challenge_method") != "S256" {
+				t.Fatal("authorization request omitted state or PKCE")
+			}
+			if !strings.Contains(query.Get("scope"), "openid") {
+				t.Fatal("authorization request omitted the openid scope")
 			}
 		})
 	}
 }
 
+func TestOIDCSessions(t *testing.T) {
+	for _, ui := range browserUIs {
+		t.Run(ui.name, func(t *testing.T) {
+			c := testClient(t)
+			origin := ui.origin
+			c.login(t, origin, ui.user)
+			t.Run("session_reuse", func(t *testing.T) {
+				c.noRedirects()
+				res := c.call(t, request{method: "GET", target: origin + ui.landing})
+				status(t, res, 200)
+			})
+			t.Run("cookie_scope", func(t *testing.T) {
+				found := false
+				host, _ := url.Parse(origin)
+				for _, cookie := range c.cookies {
+					if cookie.host != host.Hostname() || cookie.expired {
+						continue
+					}
+					found = true
+					if !strings.HasPrefix(cookie.name, "__Host-auth-gateway-") || !cookie.secure || !cookie.httpOnly || cookie.path != "/" || cookie.domain != "" || cookie.sameSite != http.SameSiteLaxMode {
+						t.Fatalf("gateway cookie metadata: name=%s secure=%t httpOnly=%t path=%q domain=%q sameSite=%d", cookie.name, cookie.secure, cookie.httpOnly, cookie.path, cookie.domain, cookie.sameSite)
+					}
+				}
+				if !found {
+					t.Fatal("login did not issue gateway cookies")
+				}
+			})
+			t.Run("backend_query", func(t *testing.T) {
+				if ui.metricsTenant != "" {
+					in := queryRequest("/prometheus/api/v1/query", "GET", "count by (tenant) (up)", credentials{})
+					in.target = origin + strings.TrimPrefix(in.target, apiOrigin+"/prometheus")
+					res := c.call(t, in)
+					if err := scopedQuery(res, ui.metricsTenant); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					api := c.alertmanager(t)
+					_, err := api.Alert.GetAlerts(amalert.NewGetAlertsParamsWithContext(t.Context()))
+					apiOK(t, err)
+				}
+			})
+			t.Run("foreign_host_requires_login", func(t *testing.T) {
+				res := c.call(t, request{method: "GET", target: ui.other + "/"})
+				status(t, res, 302)
+			})
+			t.Run("logout", func(t *testing.T) {
+				status(t, c.call(t, request{method: "GET", target: origin + "/oauth2/logout"}), 302)
+				res := c.call(t, request{method: "GET", target: origin + ui.landing})
+				status(t, res, 302)
+				if !strings.HasPrefix(res.headers.Get("Location"), issuer+"/authorize?") {
+					t.Fatal("logout did not require a fresh authorization flow")
+				}
+			})
+		})
+	}
+}
+
+func TestOIDCTenantAuthorization(t *testing.T) {
+	for _, tenant := range tenants {
+		t.Run(tenant.name, func(t *testing.T) {
+			requireLoginDenied(t, prometheusOrigin(tenant.other), tenant.user)
+		})
+	}
+}
+
+func requireLoginDenied(t *testing.T, origin, user string) {
+	t.Helper()
+	c := testClient(t)
+	page := c.call(t, request{method: "GET", target: origin + "/"})
+	status(t, page, http.StatusOK)
+	form := url.Values{"username": {user}}
+	res := c.call(t, request{method: "POST", target: page.url.String(), headers: http.Header{"Content-Type": {"application/x-www-form-urlencoded"}}, body: []byte(form.Encode())})
+	status(t, res, http.StatusForbidden)
+	if !strings.HasPrefix(res.url.String(), origin+"/") {
+		t.Fatal("login was not denied at the gateway")
+	}
+}
+
 func TestOIDCCSRF(t *testing.T) {
 	c := testClient(t)
-	origin := uiOrigin("tenant-a", "alertmanager")
-	c.login(t, origin, "alice")
+	origin := alertsOrigin
+	c.login(t, origin, "daniel")
 	c.noRedirects()
-	api := c.alertmanagerAt(t, origin, credentials{})
+	api := c.alertmanager(t)
 	for _, test := range []struct {
 		name, source, referer string
 		want                  int
@@ -193,7 +174,7 @@ func TestOIDCCSRF(t *testing.T) {
 		{"foreign origin", "https://evil.127.0.0.1.nip.io:9443", "", 403},
 		{"null origin", "null", "", 403},
 		{"malformed origin", "not-an-origin", "", 403},
-		{"wrong port", "https://tenant-a.alertmanager.127.0.0.1.nip.io:9444", "", 403},
+		{"wrong port", "https://alertmanager.127.0.0.1.nip.io:9444", "", 403},
 		{"foreign referer", "", "https://evil.127.0.0.1.nip.io:9443/", 403},
 		{"foreign origin with matching referer", "https://evil.127.0.0.1.nip.io:9443", origin + "/", 403},
 		{"matching origin", origin, "", 200},
@@ -201,15 +182,7 @@ func TestOIDCCSRF(t *testing.T) {
 		{"matching origin with foreign referer", origin, "https://evil.127.0.0.1.nip.io:9443/", 200},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			name := unique(t)
-			t.Cleanup(func() {
-				headers := jsonHeaders()
-				headers.Set("Origin", origin)
-				res, err := c.do(request{method: "POST", target: origin + "/api/v2/alerts", headers: headers, body: jsonBody(t, alertBody(name, true))})
-				if err != nil || res.status != 200 {
-					t.Error("could not expire test alert")
-				}
-			})
+			id := createSharedSilence(t, api, api, sharedSilence(unique(t), "tenant-a"))
 			headers := jsonHeaders()
 			if test.source != "" {
 				headers.Set("Origin", test.source)
@@ -217,13 +190,12 @@ func TestOIDCCSRF(t *testing.T) {
 			if test.referer != "" {
 				headers.Set("Referer", test.referer)
 			}
-			res := c.call(t, request{method: "POST", target: origin + "/api/v2/alerts", headers: headers, body: jsonBody(t, alertBody(name, false))})
+			res := c.call(t, request{method: "DELETE", target: origin + "/api/v2/silence/" + string(id), headers: headers})
 			status(t, res, test.want)
-			if test.want == 403 {
-				result, err := api.Alert.GetAlerts(amalert.NewGetAlertsParamsWithContext(t.Context()).WithFilter(alertFilters(name, "")))
-				apiOK(t, err)
-				if len(result.Payload) != 0 {
-					t.Fatal("CSRF request created an alert")
+			if test.want == http.StatusForbidden {
+				current := getSharedSilence(t, api, id)
+				if *current.Status.State != "active" {
+					t.Fatal("rejected request expired the silence")
 				}
 			}
 		})
@@ -232,9 +204,9 @@ func TestOIDCCSRF(t *testing.T) {
 }
 
 func TestOIDCControlPaths(t *testing.T) {
-	for _, service := range []string{"alertmanager", "prometheus"} {
-		t.Run(service, func(t *testing.T) {
-			origin := uiOrigin("tenant-a", service)
+	for _, ui := range browserUIs {
+		t.Run(ui.name, func(t *testing.T) {
+			origin := ui.origin
 			c := testClient(t)
 			c.noRedirects()
 			for _, path := range []string{"/oauth2/callback", "/oauth2/logout"} {
@@ -249,7 +221,7 @@ func TestOIDCControlPaths(t *testing.T) {
 	}
 	t.Run("ui_cannot_remote_write", func(t *testing.T) {
 		c := testClient(t)
-		origin := uiOrigin("tenant-a", "prometheus")
+		origin := prometheusOrigin("tenant-a")
 		c.login(t, origin, "alice")
 		status(t, c.call(t, request{method: "POST", target: origin + "/api/v1/write"}), 405)
 	})
@@ -257,8 +229,8 @@ func TestOIDCControlPaths(t *testing.T) {
 
 func TestOIDCLogoutHostIsolation(t *testing.T) {
 	c := testClient(t)
-	alerts := uiOrigin("tenant-a", "alertmanager")
-	metrics := uiOrigin("tenant-a", "prometheus")
+	alerts := alertsOrigin
+	metrics := prometheusOrigin("tenant-a")
 	c.login(t, alerts, "alice")
 	c.login(t, metrics, "alice")
 	c.noRedirects()

@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/rhobs/auth-gateway/pkg/api"
@@ -102,7 +103,7 @@ func setup() error {
 func writerCredentials() ([]api.APIKeyCredential, error) {
 	var credentials []api.APIKeyCredential
 	for _, tenant := range []string{"tenant-a", "tenant-b"} {
-		for _, resource := range []string{"metrics", "logs", "alerts"} {
+		for _, resource := range []string{"metrics", "logs"} {
 			name := tenant + "-" + resource
 			path := filepath.Join(generatedDirectory, "writers", name+".key")
 			key, err := os.ReadFile(path)
@@ -149,7 +150,19 @@ func write(path string, data []byte) error {
 
 func certificates(servers []api.Server) error {
 	if _, err := os.Stat("generated/tls.p12"); err == nil {
-		return nil
+		// The previous sandbox certificate only covered per-tenant hosts.
+		data, err := os.ReadFile("generated/tls.crt")
+		if err != nil {
+			return err
+		}
+		if block, _ := pem.Decode(data); block != nil {
+			cert, err := x509.ParseCertificate(block.Bytes)
+			if err == nil && time.Now().Before(cert.NotAfter) && !slices.ContainsFunc(servers, func(s api.Server) bool {
+				return cert.VerifyHostname(s.Hostname) != nil
+			}) {
+				return nil
+			}
+		}
 	} else if !os.IsNotExist(err) {
 		return err
 	}

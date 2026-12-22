@@ -26,5 +26,16 @@ update-golden:
 e2e:
 	$(MAKE) -C e2e test
 
-sandbox-up sandbox-down sandbox-check sandbox-test sandbox-compile sandbox-status sandbox-logs sandbox-reset sandbox-prepare sandbox-build:
+# Make treats "tenancy" as a second goal. Only accept it after sandbox-up.
+ifeq ($(MAKECMDGOALS),sandbox-up tenancy)
+.PHONY: tenancy
+tenancy: sandbox-up ;
+sandbox-up:
+	$(MAKE) -C e2e/sandox tenancy
+else
+sandbox-up:
+	$(MAKE) -C e2e/sandox up
+endif
+
+sandbox-down sandbox-check sandbox-test sandbox-compile sandbox-status sandbox-logs sandbox-reset sandbox-prepare sandbox-build:
 	$(MAKE) -C e2e/sandox $(@:sandbox-%=%)
