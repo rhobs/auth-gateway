@@ -1,4 +1,4 @@
-# Browser UIs. Each hostname supplies a fixed tenant to authorization.
+# The shared Alertmanager host selects one policy tenant, not a data tenant.
 version: 1
 
 listener:
@@ -88,46 +88,6 @@ apis:
         path:
           expression: regex
           value: '^/api/v1/query(_range)?$'
-  - name: tenant-a-alertmanager-read
-    attributes:
-      - name: tenant_id
-        from:
-          fixed: 'tenant-a'
-      - name: role
-        from:
-          fixed: 'alerts:read'
-    upstream:
-      address: alertmanager
-      port: 9093
-    routes:
-      - methods:
-          - GET
-          - HEAD
-        path:
-          expression: prefix
-          value: /
-  - name: tenant-a-alertmanager-write
-    attributes:
-      - name: tenant_id
-        from:
-          fixed: 'tenant-a'
-      - name: role
-        from:
-          fixed: 'alerts:write'
-    upstream:
-      address: alertmanager
-      port: 9093
-    routes:
-      - methods:
-          - POST
-        path:
-          expression: regex
-          value: '^/api/v2/(alerts|silences)$'
-      - methods:
-          - DELETE
-        path:
-          expression: prefix
-          value: /api/v2/silence/
   - name: tenant-b-prometheus-ui
     attributes:
       - name: tenant_id
@@ -151,60 +111,80 @@ apis:
         path:
           expression: regex
           value: '^/api/v1/query(_range)?$'
-  - name: tenant-b-alertmanager-read
+  - name: alertmanager-read
     attributes:
       - name: tenant_id
         from:
-          fixed: 'tenant-b'
+          fixed: alertmanager-ui
       - name: role
         from:
-          fixed: 'alerts:read'
+          fixed: 'ui:read'
     upstream:
       address: alertmanager
       port: 9093
     routes:
-      - methods:
-          - GET
-          - HEAD
-        path:
-          expression: prefix
-          value: /
-  - name: tenant-b-alertmanager-write
-    attributes:
-      - name: tenant_id
-        from:
-          fixed: 'tenant-b'
-      - name: role
-        from:
-          fixed: 'alerts:write'
-    upstream:
-      address: alertmanager
-      port: 9093
-    routes:
-      - methods:
-          - POST
+      - methods: [GET, HEAD]
         path:
           expression: regex
-          value: '^/api/v2/(alerts|silences)$'
-      - methods:
-          - DELETE
+          value: '^/(favicon[.]ico|script[.]js|ui/?|ui/favicon[.]ico|(ui/)?(assets|static|lib)/.+)?$'
+      - methods: [GET, HEAD]
         path:
-          expression: prefix
-          value: /api/v2/silence/
+          expression: regex
+          value: '^/api/v2/(alerts(/groups)?|silences)$'
+      - methods: [GET, HEAD]
+        path:
+          expression: regex
+          value: '^/api/v2/silence/[[:xdigit:]]{8}(?:-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$'
+  - name: alertmanager-write
+    attributes:
+      - name: tenant_id
+        from:
+          fixed: alertmanager-ui
+      - name: role
+        from:
+          fixed: 'ui:write'
+    upstream:
+      address: alertmanager
+      port: 9093
+    routes:
+      - methods: [POST]
+        path:
+          expression: equals
+          value: /api/v2/silences
+      - methods: [DELETE]
+        path:
+          expression: regex
+          value: '^/api/v2/silence/[[:xdigit:]]{8}(?:-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$'
+  - name: alertmanager-admin
+    attributes:
+      - name: tenant_id
+        from:
+          fixed: alertmanager-ui
+      - name: role
+        from:
+          fixed: 'ui:admin'
+    upstream:
+      address: alertmanager
+      port: 9093
+    routes:
+      - methods: [GET, HEAD]
+        path:
+          expression: regex
+          value: '^/api/v2/(status|receivers)$'
 
 servers:
-  - hostname: tenant-a.alertmanager.127.0.0.1.nip.io
+  - hostname: alertmanager.127.0.0.1.nip.io
     tls_config:
       certificate: /etc/sandbox/tls.crt
       private_key: /etc/sandbox/tls.key
     apis:
-      - name: tenant-a-alertmanager-read
+      - name: alertmanager-read
         access:
           - name: browser
             authentication:
               oidc:
                 authenticator: sandbox-sso
-                redirect_uri: https://tenant-a.alertmanager.127.0.0.1.nip.io:9443/oauth2/callback
+                redirect_uri: https://alertmanager.127.0.0.1.nip.io:9443/oauth2/callback
             authorization:
               ext_authz:
                 service: policy
@@ -212,13 +192,13 @@ servers:
               ext_proc:
                 service: tenant-scope
                 request_body_mode: buffered
-      - name: tenant-a-alertmanager-write
+      - name: alertmanager-write
         access:
           - name: browser
             authentication:
               oidc:
                 authenticator: sandbox-sso
-                redirect_uri: https://tenant-a.alertmanager.127.0.0.1.nip.io:9443/oauth2/callback
+                redirect_uri: https://alertmanager.127.0.0.1.nip.io:9443/oauth2/callback
             authorization:
               ext_authz:
                 service: policy
@@ -226,6 +206,16 @@ servers:
               ext_proc:
                 service: tenant-scope
                 request_body_mode: buffered
+      - name: alertmanager-admin
+        access:
+          - name: browser
+            authentication:
+              oidc:
+                authenticator: sandbox-sso
+                redirect_uri: https://alertmanager.127.0.0.1.nip.io:9443/oauth2/callback
+            authorization:
+              ext_authz:
+                service: policy
   - hostname: tenant-a.prometheus.127.0.0.1.nip.io
     tls_config:
       certificate: /etc/sandbox/tls.crt
@@ -238,39 +228,6 @@ servers:
               oidc:
                 authenticator: sandbox-sso
                 redirect_uri: https://tenant-a.prometheus.127.0.0.1.nip.io:9443/oauth2/callback
-            authorization:
-              ext_authz:
-                service: policy
-            processing:
-              ext_proc:
-                service: tenant-scope
-                request_body_mode: buffered
-  - hostname: tenant-b.alertmanager.127.0.0.1.nip.io
-    tls_config:
-      certificate: /etc/sandbox/tls.crt
-      private_key: /etc/sandbox/tls.key
-    apis:
-      - name: tenant-b-alertmanager-read
-        access:
-          - name: browser
-            authentication:
-              oidc:
-                authenticator: sandbox-sso
-                redirect_uri: https://tenant-b.alertmanager.127.0.0.1.nip.io:9443/oauth2/callback
-            authorization:
-              ext_authz:
-                service: policy
-            processing:
-              ext_proc:
-                service: tenant-scope
-                request_body_mode: buffered
-      - name: tenant-b-alertmanager-write
-        access:
-          - name: browser
-            authentication:
-              oidc:
-                authenticator: sandbox-sso
-                redirect_uri: https://tenant-b.alertmanager.127.0.0.1.nip.io:9443/oauth2/callback
             authorization:
               ext_authz:
                 service: policy

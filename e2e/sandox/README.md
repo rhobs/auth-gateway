@@ -3,20 +3,22 @@
 Run the API and browser entrypoints together against real observability
 services. The directory name is intentionally `sandox`.
 
-Requires Docker Compose, Go 1.26+, openssl, and these local checkouts:
+Requires Docker Compose, Go 1.27.5+, OpenSSL and these local checkouts
+relative to the `auth-gateway` repository root:
 
-- `~/Desktop/projects/obs_ext_proc`
-- `~/Desktop/projects/rhobs-authz-new`
+- `../cel-authz` — [rhobs/cel-authz](https://github.com/rhobs/cel-authz)
+- `../obs-transform` — [rhobs/obs-transform](https://github.com/rhobs/obs-transform)
 
 From the repository root:
 
 ```sh
-make sandbox-up
+make sandbox-up       # Start the full example and run all tests, including Alertmanager.
+make sandbox-up tenancy  # Start only the Alertmanager tenant-isolation tests.
 ```
 
 This builds both local services, generates Envoy files through the gateway
 Go API, starts Compose, and runs conformance tests. Override checkout paths
-with `make sandbox-up EXT_PROC=/path/to/obs_ext_proc AUTHZ=/path/to/rhobs-authz-new`.
+with `make sandbox-up tenancy EXT_PROC=/path/to/obs-transform AUTHZ=/path/to/cel-authz`.
 No changes are made to those checkouts.
 
 `config/envoy.api.yaml` defines JWT reads and API-key writes on port 9445.
@@ -31,19 +33,67 @@ image directly and is treated as an external service.
 
 | Entrypoint | URL |
 | --- | --- |
-| Tenant A alerts | https://tenant-a.alertmanager.127.0.0.1.nip.io:9443 |
-| Tenant B alerts | https://tenant-b.alertmanager.127.0.0.1.nip.io:9443 |
+| Shared Alertmanager | https://alertmanager.127.0.0.1.nip.io:9443 |
 | Tenant A metrics | https://tenant-a.prometheus.127.0.0.1.nip.io:9443 |
 | Tenant B metrics | https://tenant-b.prometheus.127.0.0.1.nip.io:9443 |
 | Read and write APIs | https://api.127.0.0.1.nip.io:9445 |
 | Mock issuer | https://auth.127.0.0.1.nip.io:9444/oidc |
 | Jaeger | http://localhost:16687 |
 
-The sign-in page offers Alice (tenant-a), Bob (tenant-b), and Reader
-(tenant-a alerts only). Alice and Bob can read and write their tenant's
-alerts through the UI. Reader can view alerts but cannot create alerts or
-change silences. Each user is denied access to the other tenant. Cookies
-belong to each UI hostname.
+## Shared Alertmanager UI
+
+Use `make sandbox-up tenancy` to start the UI gateway, issuer, policy service,
+processor and Alertmanager without the metrics and log generators. This runs
+`TestAlertmanagerTenancy*` with fresh OIDC sessions and the real v2 client,
+not a JavaScript browser. The stack stays up for manual checks. Test alerts
+and silences expire during cleanup. Use separate browser profiles or visit
+`/oauth2/logout` before switching users.
+
+The mock issuer assigns `realm_access.roles` in `config/oauth2.json`.
+Envoy selects the logical policy tenant `alertmanager-ui` and an operation.
+`cel-authz` authorizes the operation; `obs-transform` scopes it using the same
+verified ID token. A write role includes read access to that tenant.
+
+| Sign-in | Realm roles | Read | Silence writes |
+| --- | --- | --- | --- |
+| Alice | `alertmananger-tenant-a-read` | A | None |
+| Bob | `alertmananger-tenant-b-write` | B | B |
+| Carmen | `alertmananger-tenant-a-read`, `alertmananger-tenant-b-read`, `alertmananger-tenant-a-write` | A, B | A |
+| Daniel | `alertmanager-admin` | All | All |
+| Elena | `alertmananger-tenant-a-write`, `alertmananger-tenant-b-write` | A, B | A, B |
+
+The tests seed alerts and silences for `tenant-a` through `tenant-d`. C and D
+are admin-only control data: Carmen has no implicit access to C. Additional
+test-only identities exercise missing and unrelated roles.
+
+Only admins can read `/api/v2/status` and `/api/v2/receivers`.
+Neither gateway accepts alert ingestion, even for Daniel. The machine API
+has no Alertmanager routes. The tests simulate Thanos Ruler by running
+BusyBox wget inside the Alertmanager container via `docker compose exec`.
+It posts labeled alerts and their resolutions to `http://alertmanager:9093/api/v2/alerts`
+on the Compose network. Alertmanager's port is not published to the host.
+Other global routes are not published. An unauthorized operation returns
+`403`; an authorized operation on a foreign silence ID returns `404`.
+The UI may still show controls; the gateway enforces permissions server-side.
+
+The fixture reserves `tenant_id="no-op"` for an empty scope. Ordered
+`replace` policies start there for non-admin reads and override it with
+`tenant_id="tenant-a"`, `tenant_id="tenant-b"` or
+`tenant_id=~"tenant-a|tenant-b"`. This covers an unrecognized role on the
+configured policy tenant, not a missing processor or an unmatched API.
+
+Alertmanager v0.35 compares stored silence matchers **literally** for list
+filters. Tenant writers therefore store both the equality and the union
+regex on the same label. They are ANDed, so only one tenant is silenced,
+but either the equality or the union finds that silence. The tests check
+actual `silencedBy` IDs. Elena without a narrower matcher silences
+both tenants. Admin writes are not rewritten. Older or admin-created
+silences without the union matcher will not appear in a dual-tenant list,
+even when an individual ID is readable. This convention is specific to
+the A+B role combination, not a general solution for arbitrary combinations.
+
+## Browser and API access
+
 The IP in each nip.io name resolves to loopback. If your DNS resolver
 blocks loopback answers, use a local DNS override for these hostnames.
 The automated checker resolves them directly to loopback and still verifies
@@ -52,6 +102,12 @@ TLS hostnames and the generated CA.
 For browser access, trust `generated/ca.crt` in your development browser
 profile, or accept the development certificate warnings for the UI and
 mock issuer. Setup does not install certificates or modify system settings.
+To use a locally built copy of the mock server, set `MOCK_OAUTH2_IMAGE`.
+For a fast rerun against the focused stack, use:
+
+```sh
+SANDBOX_TENANCY=1 make sandbox-check TEST_ARGS='-v -run ^TestAlertmanagerTenancy'
+```
 
 API paths are:
 
@@ -60,23 +116,20 @@ API paths are:
 - `GET/POST /loki/api/v1/query` and `query_range`
 - `POST /loki/api/v1/push` (native Loki ingestion)
 - `POST /loki/otlp/v1/logs` (OTLP/HTTP log ingestion)
-- `GET/HEAD/POST/DELETE /alertmanager/api/v2/...`
 
-Alertmanager GET and HEAD routes require `alerts:read`. POST and DELETE
-routes require `alerts:write`. This applies to both API and browser access.
-Conformance tests verify UI reads succeed and UI writes are denied for Reader.
+Alice and Bob retain their tenant-specific Prometheus UIs.
 Browser POST and DELETE requests also require a matching `Origin` or `Referer`;
 missing or foreign sources return `403` even with a valid session.
 
 API reads use `Authorization: Bearer ...` and `X-Tenant: tenant-a` or
 `tenant-b`. This includes POST requests to query endpoints. The mock token
 endpoint accepts the client credentials grant, client ID `sandbox`, demo
-secret `sandbox-only`, and `subject=alice`, `subject=bob`, or `subject=reader`.
+secret `sandbox-only`, and `subject=alice` or `subject=bob`.
 
 API writes use `X-API-Key` and `X-Tenant`. Setup generates separate demo keys
-for each tenant and each write role: `metrics:write`, `logs:write`, and
-`alerts:write`. They are stored in `generated/writers/<tenant>-metrics.key`,
-`<tenant>-logs.key`, and `<tenant>-alerts.key`. Native gateway grants compare
+for each tenant and each write role: `metrics:write` and `logs:write`.
+They are stored in `generated/writers/<tenant>-metrics.key` and
+`generated/writers/<tenant>-logs.key`. Native gateway grants compare
 the requested tenant with the tenant bound to the key, then check its role.
 A metrics key cannot write logs. Keys cannot read APIs, and JWTs cannot
 write APIs. Browser writes continue to use OIDC and the shared authz service.
@@ -88,13 +141,13 @@ remote-writes through the authenticated gateway into the receiver. Query
 processes send labelled logs to separate collector inputs, which export
 through the gateway's OTLP endpoint using each tenant's logs key. Prometheus
 remote write uses each tenant's metrics key. Tests also exercise
-native Loki push with logs keys and creates scoped alerts with alerts keys.
+native Loki push with logs keys.
 
-JWT and browser authorization use one local rhobs service with
+JWT and browser authorization use one local `cel-authz` service with
 `config/authz.yaml`. API-key writers use native gateway grants.
 Both Envoys name their authenticator `sandbox-sso`, so verified claims
 arrive at `envoy.filters.http.jwt_authn.sandbox-sso` for both credential
-types. The shared service selects that metadata key. Both gateways connect
+types. Both gateways connect
 directly to the policy service and request processor over plaintext HTTP/2.
 Set `upstream.tls_config` on either service to enable verified TLS.
 Authorization inputs use `auth_gateway.ext_authz.attributes`;
@@ -110,7 +163,8 @@ also records its query requests. OAuth query strings and credential
 attributes are removed from exported application spans.
 The two Prometheus instances appear as `prometheus` and `prometheus-source`;
 Loki appears as `loki-all`. The gateways appear as `auth-gateway-api` and
-`auth-gateway-ui`, and the shared policy service as `rhobs-ext-authz`.
+`auth-gateway-ui`; the policy and processing services appear as `cel-authz`
+and `obs-transform`. These trace checks require the full stack.
 The issuer is excluded from tracing and trace checks.
 
 The shared backends demonstrate query scoping, not full storage isolation.
@@ -147,7 +201,7 @@ The suite covers:
   selectors, aggregates, concurrent tenant requests, malformed input,
   compression, and body limits.
 - Loki push and OTLP ingestion with subsequent scoped reads.
-- Alert label replacement, filtered alert groups, silence matcher replacement,
+- Internal alert delivery, scoped alerts and groups, silence matcher enforcement,
   silence CRUD, and rejection of foreign silence reads, updates, and deletion.
 - OIDC redirects, PKCE/state, callbacks, CSRF origin checks, host-only secure cookies, tenant/role
   checks, logout, and session isolation across UI hosts.
@@ -161,7 +215,7 @@ integrity retain the limitations documented above.
 
 ```sh
 make sandbox-compile
-make sandbox-check TEST_ARGS='-v -run TestSilenceProcessing'
+make sandbox-check TEST_ARGS='-v -run TestAlertmanagerTenancyMutations'
 ```
 
 `sandbox-compile` checks the suite without starting services. `sandbox-check`

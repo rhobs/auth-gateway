@@ -20,7 +20,7 @@ func TestTelemetryServices(t *testing.T) {
 	_, _, _, err := c.prometheus(t, reader(tenants[0])).Query(t.Context(), "up", time.Now())
 	apiOK(t, err)
 	status(t, c.call(t, queryRequest("/loki/api/v1/query_range", "GET", `{service_name="sandbox-logs"}`, reader(tenants[0]))), 200)
-	c.login(t, uiOrigin("tenant-a", "alertmanager"), "alice")
+	c.login(t, alertsOrigin, "alice")
 	await(t, "managed service traces", func() error {
 		res, err := c.do(request{method: "GET", target: jaegerOrigin + "/api/v3/services"})
 		if err != nil {
@@ -30,7 +30,7 @@ func TestTelemetryServices(t *testing.T) {
 		if res.status != 200 || json.Unmarshal(res.body, &result) != nil {
 			return fmt.Errorf("invalid Jaeger service response")
 		}
-		for _, name := range []string{"auth-gateway-api", "auth-gateway-ui", "rhobs-ext-authz", "obs-ext-proc", "prometheus", "prometheus-source", "alertmanager", "loki-all", "otel-collector-api", "otel-collector-ui", "jaeger"} {
+		for _, name := range []string{"auth-gateway-api", "auth-gateway-ui", "cel-authz", "obs-transform", "prometheus", "prometheus-source", "alertmanager", "loki-all", "otel-collector-api", "otel-collector-ui", "jaeger"} {
 			if !slices.Contains(result.Services, name) {
 				return fmt.Errorf("missing traces for %s", name)
 			}
@@ -111,7 +111,7 @@ func TestTracePropagation(t *testing.T) {
 		in := queryRequest("/prometheus/api/v1/query", "GET", "up", reader(tenants[0]))
 		in.headers = headers
 		status(t, c.call(t, in), 200)
-		requireTrace(t, c, id, "auth-gateway-api", "rhobs-ext-authz", "obs-ext-proc", "prometheus")
+		requireTrace(t, c, id, "auth-gateway-api", "cel-authz", "obs-transform", "prometheus")
 	})
 	t.Run("native_key_ingestion", func(t *testing.T) {
 		c := testClient(t)
@@ -126,10 +126,10 @@ func TestTracePropagation(t *testing.T) {
 	})
 	t.Run("oidc_query_authz_and_processing", func(t *testing.T) {
 		c := testClient(t)
-		origin := uiOrigin("tenant-a", "alertmanager")
+		origin := alertsOrigin
 		c.login(t, origin, "alice")
 		headers, id := traceHeaders(t)
 		status(t, c.call(t, request{method: "GET", target: origin + "/api/v2/alerts", headers: headers}), 200)
-		requireTrace(t, c, id, "auth-gateway-ui", "rhobs-ext-authz", "obs-ext-proc", "alertmanager")
+		requireTrace(t, c, id, "auth-gateway-ui", "cel-authz", "obs-transform", "alertmanager")
 	})
 }

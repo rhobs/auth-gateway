@@ -55,22 +55,13 @@ func (c *client) prometheus(t *testing.T, auth credentials) promv1.API {
 	return promv1.NewAPI(api)
 }
 
-func (c *client) alertmanager(t *testing.T, auth credentials) *amclient.AlertmanagerAPI {
+func (c *client) alertmanager(t *testing.T) *amclient.AlertmanagerAPI {
 	t.Helper()
-	return c.alertmanagerAt(t, apiOrigin+"/alertmanager", auth)
-}
-
-func (c *client) alertmanagerAt(t *testing.T, origin string, auth credentials) *amclient.AlertmanagerAPI {
-	t.Helper()
-	u, err := url.Parse(origin)
+	u, err := url.Parse(alertsOrigin)
 	if err != nil {
 		t.Fatal("invalid Alertmanager origin")
 	}
-	browserOrigin := ""
-	if auth.token == "" && auth.key == "" {
-		browserOrigin = u.Scheme + "://" + u.Host
-	}
-	transport := httptransport.NewWithClient(u.Host, u.JoinPath("api/v2").Path, []string{u.Scheme}, c.authenticated(auth, browserOrigin))
+	transport := httptransport.NewWithClient(u.Host, "/api/v2", []string{u.Scheme}, c.authenticated(credentials{}, alertsOrigin))
 	transport.Debug = false
 	return amclient.New(transport, strfmt.Default)
 }

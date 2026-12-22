@@ -1,79 +1,71 @@
-# Both Envoys publish verified claims under the sandbox-sso metadata key.
-role_mappings:
-  - type: jwt
-    name: sandbox-sso
-    issuer: https://auth.127.0.0.1.nip.io:9444/oidc
-    subjects:
-      - kind: principal
-        namespace: user
-        claim: sub
-
-tenants:
-  - name: tenant-a
-    grants:
-      - subject:
-          kind: principal
-          source: sandbox-sso
-          namespace: user
-          id: 'alice'
-        role: 'metrics:read'
-      - subject:
-          kind: principal
-          source: sandbox-sso
-          namespace: user
-          id: 'alice'
-        role: 'logs:read'
-      - subject:
-          kind: principal
-          source: sandbox-sso
-          namespace: user
-          id: 'alice'
-        role: 'alerts:read'
-      - subject:
-          kind: principal
-          source: sandbox-sso
-          namespace: user
-          id: 'alice'
-        role: 'alerts:write'
-      - subject:
-          kind: principal
-          source: sandbox-sso
-          namespace: user
-          id: 'reader'
-        role: 'alerts:read'
-  - name: tenant-b
-    grants:
-      - subject:
-          kind: principal
-          source: sandbox-sso
-          namespace: user
-          id: 'bob'
-        role: 'metrics:read'
-      - subject:
-          kind: principal
-          source: sandbox-sso
-          namespace: user
-          id: 'bob'
-        role: 'logs:read'
-      - subject:
-          kind: principal
-          source: sandbox-sso
-          namespace: user
-          id: 'bob'
-        role: 'alerts:read'
-      - subject:
-          kind: principal
-          source: sandbox-sso
-          namespace: user
-          id: 'bob'
-        role: 'alerts:write'
-
 data_sources:
   jwt:
     namespace: envoy.filters.http.jwt_authn
-    key: sandbox-sso
   attributes:
     namespace: auth_gateway.ext_authz
     key: attributes
     tenant: tenant_id
     role: role
+
+tenants:
+  # UI operations are fixed by the route. Only the mock issuer assigns roles.
+  - name: alertmanager-ui
+    roles:
+      - name: ui:read
+        policies:
+          - name: read-alerts-and-silences
+            match: >-
+              has(jwt.realm_access) && has(jwt.realm_access.roles) &&
+              jwt.realm_access.roles.exists(r, r in [
+                "alertmananger-tenant-a-read",
+                "alertmananger-tenant-a-write",
+                "alertmananger-tenant-b-read",
+                "alertmananger-tenant-b-write",
+                "alertmanager-admin"
+              ])
+      - name: ui:write
+        policies:
+          - name: mutate-silences
+            match: >-
+              has(jwt.realm_access) && has(jwt.realm_access.roles) &&
+              jwt.realm_access.roles.exists(r, r in [
+                "alertmananger-tenant-a-write",
+                "alertmananger-tenant-b-write",
+                "alertmanager-admin"
+              ])
+      - name: ui:admin
+        policies:
+          - name: instance-access
+            match: >-
+              has(jwt.realm_access) && has(jwt.realm_access.roles) &&
+              "alertmanager-admin" in jwt.realm_access.roles
+
+  # Existing API and Prometheus fixtures use separate logical tenants.
+  - name: tenant-a
+    roles:
+      - name: metrics:read
+        policies:
+          - name: metrics-reader
+            match: >-
+              jwt.iss == "https://auth.127.0.0.1.nip.io:9444/oidc" &&
+              jwt.sub == "alice"
+      - name: logs:read
+        policies:
+          - name: logs-reader
+            match: >-
+              jwt.iss == "https://auth.127.0.0.1.nip.io:9444/oidc" &&
+              jwt.sub == "alice"
+  - name: tenant-b
+    roles:
+      - name: metrics:read
+        policies:
+          - name: metrics-reader
+            match: >-
+              jwt.iss == "https://auth.127.0.0.1.nip.io:9444/oidc" &&
+              jwt.sub == "bob"
+      - name: logs:read
+        policies:
+          - name: logs-reader
+            match: >-
+              jwt.iss == "https://auth.127.0.0.1.nip.io:9444/oidc" &&
+              jwt.sub == "bob"

@@ -3,11 +3,15 @@
 <meta charset="utf-8">
 <title>Sandbox sign in</title>
 <h1>Sandbox sign in</h1>
-<p>Alice can access tenant-a. Bob can access tenant-b.</p>
-<p>Reader can view tenant-a alerts.</p>
 <form method="post">
-  <button name="username" value="alice">Sign in as Alice</button>
-  <button name="username" value="bob">Sign in as Bob</button>
-  <button name="username" value="reader">Sign in as Reader</button>
+  <fieldset>
+    <legend>Shared Alertmanager</legend>
+    <p><button name="username" value="alice">Alice</button> Read tenant-a</p>
+    <p><button name="username" value="bob">Bob</button> Read and write tenant-b</p>
+    <p><button name="username" value="carmen">Carmen</button> Read tenant-a and tenant-b, write tenant-a</p>
+    <p><button name="username" value="daniel">Daniel</button> Administrator, all tenants</p>
+    <p><button name="username" value="elena">Elena</button> Read and write tenant-a and tenant-b</p>
+  </fieldset>
+  <p>Prometheus: Alice has access to tenant-a, Bob to tenant-b.</p>
 </form>
 </html>
